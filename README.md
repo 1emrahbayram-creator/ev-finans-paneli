@@ -10,7 +10,7 @@ Ev bütçesini kontrol etmek, yeni bütçe kurmak ve borçlardan çıkış plan�
 ## Neler var?
 
 **Girdiler (sol)**
-- Gelirler (ad, tutar, yatış günü): ör. Emrah maaş, Nesin maaş
+- Gelirler (ad, tutar, yatış günü): ör. Emrah maaş, Nesrin maaş
 - Sabit giderler (doğalgaz, elektrik, su, internet, iki telefon faturası, kira/aidat…) ve tahmini değişken giderler
 - Kredi kartları: limit, güncel borç, asgari ödeme, son ödeme günü, aylık faiz, planlı aylık ödeme
 - Krediler / diğer borçlar: kalan anapara, taksit, kalan ay, faiz

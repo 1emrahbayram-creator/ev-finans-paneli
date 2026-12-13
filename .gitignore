@@ -25,3 +25,7 @@ dist-ssr
 
 # Claude Code yerel ayarları
 .claude/
+
+# Gerçek veriler / yedekler asla depoya girmesin
+ozel/
+ev-finans-yedek-*.json

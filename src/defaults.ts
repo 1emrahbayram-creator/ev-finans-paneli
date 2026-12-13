@@ -27,7 +27,7 @@ export function ornekVeri(): AppState {
     surum: 1,
     gelirler: [
       { id: 'g1', ad: 'Emrah maaş', tutar: 85000, gun: 15 },
-      { id: 'g2', ad: 'Nesin maaş', tutar: 65000, gun: 1 },
+      { id: 'g2', ad: 'Nesrin maaş', tutar: 65000, gun: 1 },
     ],
     giderler: [
       { id: 'e1', ad: 'Kira / aidat', tutar: 25000, gun: 5, kategori: 'Konut', degisken: false },
@@ -36,7 +36,7 @@ export function ornekVeri(): AppState {
       { id: 'e4', ad: 'Su faturası', tutar: 650, gun: 22, kategori: 'Fatura', degisken: false },
       { id: 'e5', ad: 'İnternet', tutar: 750, gun: 10, kategori: 'İletişim', degisken: false },
       { id: 'e6', ad: 'Emrah telefon faturası', tutar: 900, gun: 12, kategori: 'İletişim', degisken: false },
-      { id: 'e7', ad: 'Nesin telefon faturası', tutar: 850, gun: 14, kategori: 'İletişim', degisken: false },
+      { id: 'e7', ad: 'Nesrin telefon faturası', tutar: 850, gun: 14, kategori: 'İletişim', degisken: false },
       { id: 'e8', ad: 'Market / mutfak', tutar: 22000, gun: 1, kategori: 'Mutfak', degisken: true },
       { id: 'e9', ad: 'Yakıt / ulaşım', tutar: 7000, gun: 1, kategori: 'Ulaşım', degisken: true },
       { id: 'e10', ad: 'Dijital abonelikler', tutar: 600, gun: 7, kategori: 'Abonelik', degisken: false },

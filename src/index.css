@@ -859,3 +859,8 @@ select.inp {
     grid-template-columns: 1fr;
   }
 }
+
+.takvim li.bos {
+  display: block;
+  border-bottom: 0;
+}

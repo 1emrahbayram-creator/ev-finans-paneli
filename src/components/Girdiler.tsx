@@ -230,7 +230,7 @@ export default function Girdiler({ s, set, bildir }: Props) {
         baslik="Kredi kartları"
         ozet={`${tl(topla(s.kartlar.map((k) => k.borc)))} borç`}
         acik
-        ipucu="Faiz: bankanın aylık akdi faiz oranı (%). Planlı ödeme: her ay gerçekten ödemeyi düşündüğünüz tutar."
+        ipucu="Faiz: bankanın aylık akdi faiz oranı (%). Planlı ödeme: her ay gerçekten ödemeyi düşündüğünüz tutar. Güncel borç 0 ise asgari/planlı ödeme yine bütçeye yazılır; kart kapandıysa ödemeyi de 0 yapın."
       >
         {s.kartlar.map((k) => {
           const kullanim = k.limit > 0 ? (k.borc / k.limit) * 100 : 0

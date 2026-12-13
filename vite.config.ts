@@ -6,4 +6,6 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: { chunkSizeWarningLimit: 900 },
+  // Veriler adrese (port dahil) bağlı localStorage'da durur; port değişirse veriler "kaybolmuş" görünür.
+  server: { port: 5173, strictPort: true },
 })

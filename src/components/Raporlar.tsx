@@ -62,7 +62,11 @@ export default function Raporlar({ s, set, kurlar, h, bildir }: Props) {
           durum={o.serbestNakit < 0 ? 'kotu' : 'iyi'}
           alt={o.serbestNakit < 0 ? '▼ bütçe açığı' : `birikim sonrası ${tl(o.birikimSonrasi)}`}
         />
-        <Kpi ad="Toplam borç" deger={tl(o.toplamBorc)} alt={`kart ${tlKisa(o.kartBorcu)} · kredi ${tlKisa(o.krediBorcu)}`} />
+        <Kpi
+          ad="Toplam borç"
+          deger={tl(o.toplamBorc)}
+          alt={o.toplamBorc === 0 && o.borcOdemesi > 0 ? 'güncel borçlar girilmedi' : `kart ${tlKisa(o.kartBorcu)} · kredi ${tlKisa(o.krediBorcu)}`}
+        />
         <Kpi
           ad="Net varlık"
           deger={tl(o.netVarlikTL)}
@@ -212,7 +216,7 @@ function OzetSekmesi({ s, h, kurlar }: { s: AppState; h: Hesap; kurlar: Kurlar }
               <span className="takvim-tutar">{t.tur === 'gelir' ? `+${tl(t.tutar)}` : tl(t.tutar)}</span>
             </li>
           ))}
-          {h.takvim.length === 0 && <li className="bos">Henüz kayıt yok.</li>}
+          {h.takvim.length === 0 && <li className="bos">Ödeme günü girilmiş kalem yok. Soldaki "Gün" alanlarını doldurun.</li>}
         </ul>
       </Kutu>
 
@@ -304,7 +308,11 @@ function BorcSekmesi({ s, set, h }: { s: AppState; set: Props['set']; h: Hesap }
     return (
       <div className="sekme-izgara">
         <Kutu baslik="Borç planı">
-          <p className="bos">Kayıtlı kart borcu ya da kredi yok.</p>
+          <p className="bos">
+            {h.ozet.borcOdemesi > 0
+              ? 'Kart ve kredi ödemeleriniz var ama güncel borç / kalan anapara girilmemiş. Ne zaman biteceğini ve toplam faizi görmek için soldan güncel borç, aylık faiz ve kalan taksit sayısını girin.'
+              : 'Kayıtlı kart borcu ya da kredi yok.'}
+          </p>
         </Kutu>
       </div>
     )

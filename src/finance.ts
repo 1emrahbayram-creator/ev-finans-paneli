@@ -40,8 +40,18 @@ export function birikimTL(s: AppState, k: Kurlar): number {
   return b.tl + b.usd * k.usd + b.eur * k.eur + b.altinGram * k.gramAltin
 }
 
+/** Bu ay karta yapılacak ödeme. Güncel borç girilmemişse (0) asgari/planlı tutar aynen bütçeye yazılır. */
 export function kartOdemesi(kart: Kart): number {
-  return Math.min(kart.borc, Math.max(kart.planliOdeme, kart.asgari))
+  const odeme = Math.max(kart.planliOdeme, kart.asgari)
+  return kart.borc > 0 ? Math.min(kart.borc, odeme) : odeme
+}
+
+/** Borç planı için gereken bilgi (güncel borç / kalan anapara) eksik mi? */
+export function eksikBorcBilgisi(s: AppState): string[] {
+  return [
+    ...s.kartlar.filter((k) => k.borc <= 0 && kartOdemesi(k) > 0).map((k) => k.ad || 'Kart'),
+    ...s.krediler.filter((k) => k.taksit > 0 && (k.kalanAnapara <= 0 || k.kalanAy <= 0)).map((k) => k.ad || 'Kredi'),
+  ]
 }
 
 export function ozetHesapla(s: AppState, k: Kurlar): Ozet {
@@ -49,9 +59,10 @@ export function ozetHesapla(s: AppState, k: Kurlar): Ozet {
   const sabitGider = topla(s.giderler.filter((g) => !g.degisken).map((g) => g.tutar))
   const degiskenGider = topla(s.giderler.filter((g) => g.degisken).map((g) => g.tutar))
   const toplamGider = sabitGider + degiskenGider
-  const kartAsgari = topla(s.kartlar.map((c) => Math.min(c.borc, c.asgari)))
+  const kartAsgari = topla(s.kartlar.map((c) => (c.borc > 0 ? Math.min(c.borc, c.asgari) : c.asgari)))
   const kartPlanli = topla(s.kartlar.map(kartOdemesi))
-  const krediTaksit = topla(s.krediler.filter((c) => c.kalanAy > 0).map((c) => c.taksit))
+  // Kalan ay bilinmiyorsa (0) taksit yine bütçeye yazılır; biten krediyi silin ya da taksiti 0 yapın.
+  const krediTaksit = topla(s.krediler.map((c) => c.taksit))
   const borcOdemesi = kartPlanli + krediTaksit
   const serbestNakit = gelir - toplamGider - borcOdemesi
   const kartBorcu = topla(s.kartlar.map((c) => c.borc))
@@ -532,7 +543,7 @@ export function oneriler(
   if (enBuyuk && enBuyuk.tutar / o.gelir > 0.12) {
     ekle('bilgi', `En büyük gider kalemi: ${enBuyuk.ad}`, `Aylık ${tl(enBuyuk.tutar)}; gelire oranı ${yuzde((enBuyuk.tutar / o.gelir) * 100)}. Burada yapılacak %10'luk tasarruf ayda ${tl(enBuyuk.tutar * 0.1)}, yılda ${tl(enBuyuk.tutar * 1.2)} eder.`)
   }
-  const iletisim = s.giderler.filter((g) => g.kategori === 'İletişim')
+  const iletisim = s.giderler.filter((g) => g.kategori === 'İletişim' && g.tutar > 0)
   if (iletisim.length >= 3) {
     ekle('bilgi', 'İletişim giderlerini birleştirin', `${iletisim.length} ayrı iletişim faturası toplam ${tl(topla(iletisim.map((x) => x.tutar)))}. Hat + ev interneti aile paketleri çoğu zaman daha ucuzdur; taahhüt bitiş tarihlerini kontrol edin.`)
   }
@@ -576,9 +587,19 @@ export function oneriler(
     }
   }
 
-  // 9) Geçen aya göre
+  // 9) Eksik borç bilgisi
+  const eksik = eksikBorcBilgisi(s)
+  if (eksik.length > 0) {
+    ekle(
+      'bilgi',
+      'Borç tahmini için bilgi eksik',
+      `${eksik.join(', ')} için güncel borç / kalan anapara ve kalan taksit girilmemiş. Ödemeler bütçeye yazıldı, ancak "ne zaman biter" ve faiz hesapları için soldan güncel borç, aylık faiz ve (kredide) kalan taksit sayısını girin.`,
+    )
+  }
+
+  // 10) Geçen aya göre
   const son = [...s.gecmis].filter((x) => x.ay < buAy()).sort((a, b) => b.ay.localeCompare(a.ay))[0]
-  if (son) {
+  if (son && (son.toplamBorc > 0 || o.toplamBorc > 0)) {
     const fark = son.toplamBorc - o.toplamBorc
     ekle(
       fark >= 0 ? 'iyi' : 'uyari',
@@ -587,7 +608,7 @@ export function oneriler(
     )
   }
 
-  if (o.serbestNakit > 0 && o.toplamBorc === 0) {
+  if (o.serbestNakit > 0 && o.toplamBorc === 0 && o.borcOdemesi === 0) {
     ekle('iyi', 'Borçsuzsunuz', 'Serbest nakdin düzenli olarak birikime yönlendirilmesi için maaş günü otomatik talimat kurmayı düşünebilirsiniz.')
   }
 
@@ -624,10 +645,11 @@ export function odemeTakvimi(s: AppState, bugun = new Date()): TakvimOgesi[] {
   const liste = [
     ...s.gelirler.map((x) => ({ gun: x.gun, ad: x.ad, tutar: x.tutar, tur: 'gelir' as const })),
     ...s.giderler.filter((x) => !x.degisken).map((x) => ({ gun: x.gun, ad: x.ad, tutar: x.tutar, tur: 'gider' as const })),
-    ...s.kartlar.filter((x) => x.borc > 0).map((x) => ({ gun: x.sonOdemeGunu, ad: `${x.ad} son ödeme`, tutar: kartOdemesi(x), tur: 'kart' as const })),
-    ...s.krediler.filter((x) => x.kalanAy > 0).map((x) => ({ gun: x.odemeGunu, ad: `${x.ad} taksiti`, tutar: x.taksit, tur: 'kredi' as const })),
+    ...s.kartlar.filter((x) => kartOdemesi(x) > 0).map((x) => ({ gun: x.sonOdemeGunu, ad: `${x.ad} son ödeme`, tutar: kartOdemesi(x), tur: 'kart' as const })),
+    ...s.krediler.filter((x) => x.taksit > 0).map((x) => ({ gun: x.odemeGunu, ad: `${x.ad} taksiti`, tutar: x.taksit, tur: 'kredi' as const })),
   ]
-  return liste.map((x) => ({ ...x, kalanGun: kalan(x.gun) })).sort((a, b) => a.kalanGun - b.kalanGun)
+  // Günü bilinmeyen (0) kalemler takvimde gösterilmez.
+  return liste.filter((x) => x.gun > 0 && x.tutar > 0).map((x) => ({ ...x, kalanGun: kalan(x.gun) })).sort((a, b) => a.kalanGun - b.kalanGun)
 }
 
 // ───────────────────────── Anlık görüntü (geçmiş) ─────────────────────────

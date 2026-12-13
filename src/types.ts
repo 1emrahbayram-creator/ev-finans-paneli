@@ -106,4 +106,6 @@ export interface AppState {
   ayarlar: Ayarlar
   gecmis: Snapshot[]
   manuelKur: Kurlar | null
+  /** "YYYY-MM" → o ay ödendi olarak işaretlenen kalem id'leri */
+  odenenler: Record<string, string[]>
 }

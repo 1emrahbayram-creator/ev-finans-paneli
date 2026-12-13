@@ -28,6 +28,7 @@ export function normallestir(ham: unknown): AppState {
     ayarlar: { ...varsayilanAyarlar, ...(h.ayarlar ?? {}) },
     gecmis: dizi(h.gecmis),
     manuelKur: h.manuelKur ?? null,
+    odenenler: h.odenenler && typeof h.odenenler === 'object' ? h.odenenler : {},
   }
 }
 

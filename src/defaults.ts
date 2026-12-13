@@ -78,5 +78,6 @@ export function ornekVeri(): AppState {
     ayarlar: { ...varsayilanAyarlar },
     gecmis: [],
     manuelKur: null,
+    odenenler: {},
   }
 }

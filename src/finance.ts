@@ -438,6 +438,15 @@ export function oneriler(
   const out: Oneri[] = []
   const ekle = (seviye: Seviye, baslik: string, metin: string) => out.push({ seviye, baslik, metin })
 
+  const geciken = buAyOdemeleri(s).filter((x) => x.durum === 'gecikti')
+  if (geciken.length > 0) {
+    ekle(
+      'kritik',
+      `${geciken.length} ödeme gecikti`,
+      `${geciken.map((x) => `${x.ad} (${tl(x.tutar)})`).join(', ')} son ödeme gününü geçti ve ödendi olarak işaretlenmedi. Gecikme faizi ve kredi notu düşüşü yaşamamak için hemen ödeyin.`,
+    )
+  }
+
   if (o.gelir <= 0) {
     ekle('bilgi', 'Gelirlerinizi girin', 'Hesaplamaların anlamlı olması için sol taraftaki "Gelirler" bölümüne maaş ve diğer düzenli gelirlerinizi ekleyin.')
     return out
@@ -650,6 +659,44 @@ export function odemeTakvimi(s: AppState, bugun = new Date()): TakvimOgesi[] {
   ]
   // Günü bilinmeyen (0) kalemler takvimde gösterilmez.
   return liste.filter((x) => x.gun > 0 && x.tutar > 0).map((x) => ({ ...x, kalanGun: kalan(x.gun) })).sort((a, b) => a.kalanGun - b.kalanGun)
+}
+
+// ───────────────────────── Bu ayın ödemeleri (ödendi / gecikti) ─────────────────────────
+
+export type OdemeDurumu = 'odendi' | 'gecikti' | 'yaklasiyor' | 'bekliyor'
+
+export interface AylikOdeme {
+  id: string
+  ad: string
+  tur: 'gider' | 'kart' | 'kredi'
+  tutar: number
+  gun: number
+  durum: OdemeDurumu
+  kalanGun: number | null // son güne kaç gün var (gün girilmemişse null)
+}
+
+export function buAyOdemeleri(s: AppState, bugun = new Date()): AylikOdeme[] {
+  const odenen = new Set(s.odenenler?.[buAy(bugun)] ?? [])
+  const g = bugun.getDate()
+  const liste = [
+    ...s.giderler.filter((x) => x.tutar > 0).map((x) => ({ id: x.id, ad: x.ad || 'Gider', tur: 'gider' as const, tutar: x.tutar, gun: x.gun })),
+    ...s.kartlar.filter((x) => kartOdemesi(x) > 0).map((x) => ({ id: x.id, ad: x.ad || 'Kart', tur: 'kart' as const, tutar: kartOdemesi(x), gun: x.sonOdemeGunu })),
+    ...s.krediler.filter((x) => x.taksit > 0).map((x) => ({ id: x.id, ad: x.ad || 'Kredi', tur: 'kredi' as const, tutar: x.taksit, gun: x.odemeGunu })),
+  ]
+  const sira: Record<OdemeDurumu, number> = { gecikti: 0, yaklasiyor: 1, bekliyor: 2, odendi: 3 }
+  return liste
+    .map((x) => {
+      const kalanGun = x.gun > 0 ? x.gun - g : null
+      const durum: OdemeDurumu = odenen.has(x.id)
+        ? 'odendi'
+        : kalanGun !== null && kalanGun < 0
+          ? 'gecikti'
+          : kalanGun !== null && kalanGun <= 3
+            ? 'yaklasiyor'
+            : 'bekliyor'
+      return { ...x, kalanGun, durum }
+    })
+    .sort((a, b) => sira[a.durum] - sira[b.durum] || (a.gun || 99) - (b.gun || 99) || b.tutar - a.tutar)
 }
 
 // ───────────────────────── Anlık görüntü (geçmiş) ─────────────────────────

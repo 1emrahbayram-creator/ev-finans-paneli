@@ -1,7 +1,7 @@
 # Ev Finans Paneli
 
 Ev bütçesini kontrol etmek, yeni bütçe kurmak ve borçlardan çıkış planı yapmak için tek ekranlık panel.
-**Solda girdiler, sağda raporlar.** Sağ üstte canlı dolar, euro ve gram altın fiyatları.
+**Sade, telefona uygun ekran.** Beş sekme: Özet, Bilgilerim, Borç planı, Öneriler, Geçmiş (telefonda alt menü). Özet ekranında elde kalan para, borç oranı çubuğu, bu ayın ödemeleri (dokununca **Ödendi**; son günü geçenler kırmızı **Gecikti**), öneriler ve hedefler. Sağ üstte canlı dolar, euro ve gram altın; dokununca yenile / elle gir.
 
 > 🔒 **Gizlilik:** Girdiğiniz rakamlar yalnızca kendi tarayıcınızda (`localStorage`) saklanır. Hiçbir sunucuya
 > gönderilmez, depoya da yazılmaz. Siteyi GitHub Pages'te yayınlasanız bile linki açan kişi boş/örnek bir panel görür,
@@ -9,7 +9,7 @@ Ev bütçesini kontrol etmek, yeni bütçe kurmak ve borçlardan çıkış plan�
 
 ## Neler var?
 
-**Girdiler (sol)**
+**Bilgilerim sekmesi**
 - Gelirler (ad, tutar, yatış günü): ör. Emrah maaş, Nesrin maaş
 - Sabit giderler (doğalgaz, elektrik, su, internet, iki telefon faturası, kira/aidat…) ve tahmini değişken giderler
 - Kredi kartları: limit, güncel borç, asgari ödeme, son ödeme günü, aylık faiz, planlı aylık ödeme
@@ -17,7 +17,7 @@ Ev bütçesini kontrol etmek, yeni bütçe kurmak ve borçlardan çıkış plan�
 - Birikim (TL, $, €, gram altın), aylık katkı, getiri, birikim hedefi ve hedef tarihi
 - Ayarlar: KKDF + BSMV dahil faiz, acil durum fonu süresi, strateji için ekstra ödeme
 
-**Raporlar (sağ)**
+**Özet, Borç planı, Öneriler, Geçmiş sekmeleri**
 - **Aylık özet:** gelir, gider, borç ödemeleri, serbest nakit, toplam borç, net varlık (TL / $ / gram altın),
   "gelir nereye gidiyor" dağılımı, kategori grafiği, yaklaşan ödeme takvimi
 - **Borç planı:** her kart için "sadece asgari / planlı ödeme / planlı + ekstra" ile kaç ayda biteceği ve toplam faiz;
@@ -92,9 +92,9 @@ src/
   veri.ts             localStorage, JSON yedek, kur API'leri
   format.ts           TL / tarih biçimlendirme
   components/
-    Girdiler.tsx      sol panel
-    Raporlar.tsx      sağ panel (sekmeler + grafikler)
-    KurPaneli.tsx     sağ üst kur kutusu
+    Girdiler.tsx      Bilgilerim sekmesi
+    Raporlar.tsx      Özet / Borç planı / Öneriler / Geçmiş ekranları
+    KurPaneli.tsx     üst çubuktaki kurlar
 .github/workflows/deploy.yml   GitHub Pages yayını
 ```
 

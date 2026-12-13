@@ -1,19 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppState, Kurlar, Snapshot } from './types'
-import {
-  birikimProjeksiyonu,
-  borcSimulasyonu,
-  kartTahminleri,
-  krediTahminleri,
-  odemeTakvimi,
-  oneriler,
-  ozetHesapla,
-  snapshotOlustur,
-} from './finance'
+import { birikimProjeksiyonu, borcSimulasyonu, buAyOdemeleri, kartTahminleri, krediTahminleri, oneriler, ozetHesapla, snapshotOlustur } from './finance'
 import { buAy } from './format'
 import { YAKLASIK_KUR, kaydet, kurlariGetir, kurlariSakla, sonKurlar, yukle } from './veri'
 import Girdiler from './components/Girdiler'
-import Raporlar, { type Hesap } from './components/Raporlar'
+import { BorcEkrani, GecmisEkrani, OneriEkrani, OzetEkrani, type Hesap, type Sekme } from './components/Raporlar'
 import KurPaneli from './components/KurPaneli'
 
 const KUR_YENILEME_MS = 10 * 60 * 1000
@@ -23,16 +14,45 @@ function ayniSnapshot(a: Snapshot, b: Snapshot) {
   return alanlar.every((k) => Math.round(a[k] as number) === Math.round(b[k] as number))
 }
 
+const SEKMELER: { id: Sekme; ad: string; ikon: string }[] = [
+  { id: 'ozet', ad: 'Özet', ikon: '🏠' },
+  { id: 'bilgi', ad: 'Bilgilerim', ikon: '✏️' },
+  { id: 'borc', ad: 'Borç planı', ikon: '📉' },
+  { id: 'oneri', ad: 'Öneriler', ikon: '💡' },
+  { id: 'gecmis', ad: 'Geçmiş', ikon: '📅' },
+]
+
+function ilkSekme(): Sekme {
+  const h = window.location.hash.replace('#', '') as Sekme
+  return SEKMELER.some((x) => x.id === h) ? h : 'ozet'
+}
+
 export default function App() {
   const [s, setS] = useState<AppState>(yukle)
   const set = useCallback((fn: (x: AppState) => AppState) => setS(fn), [])
+  const [sekme, setSekme] = useState<Sekme>(ilkSekme)
 
-  // Değişiklikleri tarayıcıya anında kaydet (veri küçük; sekme kapanırken kayıp olmasın)
+  const git = useCallback((x: Sekme) => {
+    setSekme(x)
+    if (window.location.hash !== `#${x}`) history.pushState(null, '', `#${x}`)
+    window.scrollTo({ top: 0 })
+  }, [])
+
+  // Telefonda "geri" tuşu ve adres çubuğu ile sekme değişimi
+  useEffect(() => {
+    const dinle = () => setSekme(ilkSekme())
+    window.addEventListener('popstate', dinle)
+    window.addEventListener('hashchange', dinle)
+    return () => {
+      window.removeEventListener('popstate', dinle)
+      window.removeEventListener('hashchange', dinle)
+    }
+  }, [])
+
   useEffect(() => {
     kaydet(s)
   }, [s])
 
-  // Bildirim (toast)
   const [mesaj, setMesaj] = useState<string | null>(null)
   const mesajZaman = useRef<number | undefined>(undefined)
   const bildir = useCallback((m: string) => {
@@ -41,7 +61,6 @@ export default function App() {
     mesajZaman.current = window.setTimeout(() => setMesaj(null), 2600)
   }, [])
 
-  // Canlı kurlar
   const [canli, setCanli] = useState<Kurlar | null>(sonKurlar)
   const [kurDurum, setKurDurum] = useState<'yukleniyor' | 'hazir' | 'hata'>('yukleniyor')
   const kurCek = useCallback(() => {
@@ -73,7 +92,6 @@ export default function App() {
 
   const kurlar: Kurlar = s.manuelKur ?? canli ?? YAKLASIK_KUR
 
-  // Tüm hesaplamalar
   const h: Hesap = useMemo(() => {
     const ozet = ozetHesapla(s, kurlar)
     const kartT = kartTahminleri(s)
@@ -85,18 +103,9 @@ export default function App() {
       kartopu: borcSimulasyonu(s, 'kartopu'),
     }
     const proj = birikimProjeksiyonu(s, kurlar, sims.mevcut)
-    return {
-      ozet,
-      kartT,
-      krediT,
-      sims,
-      proj,
-      oneriler: oneriler(s, ozet, kartT, sims, proj),
-      takvim: odemeTakvimi(s),
-    }
+    return { ozet, kartT, krediT, sims, proj, oneriler: oneriler(s, ozet, kartT, sims, proj), odemeler: buAyOdemeleri(s) }
   }, [s, kurlar])
 
-  // Bu ayın otomatik anlık görüntüsü: yoksa oluştur, otomatikse güncel tut.
   const kurHazir = !!s.manuelKur || !!canli || kurDurum === 'hata'
   useEffect(() => {
     if (!kurHazir) return
@@ -111,42 +120,50 @@ export default function App() {
     return () => window.clearTimeout(t)
   }, [kurHazir, kurlar, h.ozet, s.gecmis])
 
+  const acil = h.oneriler.filter((x) => x.seviye === 'kritik' || x.seviye === 'uyari').length
+  const props = { s, set, kurlar, h, bildir, git }
+
   return (
     <div className="uygulama">
       <header className="ust">
-        <div className="marka">
-          <img src="./favicon.svg" alt="" width={36} height={36} />
-          <div>
-            <h1>Ev Finans Paneli</h1>
-            <p>Bütçe · borç planı · birikim · öneriler — veriler yalnızca bu tarayıcıda</p>
+        <div className="ust-ic">
+          <div className="marka">
+            <img src="./favicon.svg" alt="" width={32} height={32} />
+            <h1>Ev Finans</h1>
           </div>
+          <KurPaneli
+            kurlar={kurlar}
+            durum={kurDurum}
+            manuelMi={!!s.manuelKur}
+            yenile={() => {
+              setKurDurum('yukleniyor')
+              kurCek()
+            }}
+            manuelAyarla={(k) => {
+              set((x) => ({ ...x, manuelKur: k }))
+              bildir(k ? 'Kurlar elle ayarlandı' : 'Canlı kurlara dönüldü')
+            }}
+          />
         </div>
-        <KurPaneli
-          kurlar={kurlar}
-          durum={kurDurum}
-          manuelMi={!!s.manuelKur}
-          yenile={() => {
-            setKurDurum('yukleniyor')
-            kurCek()
-          }}
-          manuelAyarla={(k) => {
-            set((x) => ({ ...x, manuelKur: k }))
-            bildir(k ? 'Kurlar elle ayarlandı' : 'Canlı kurlara dönüldü')
-          }}
-        />
+        <nav className="sekmeler" aria-label="Ekranlar">
+          {SEKMELER.map((x) => (
+            <button key={x.id} type="button" className={`sekme ${sekme === x.id ? 'aktif' : ''}`} onClick={() => git(x.id)} aria-current={sekme === x.id ? 'page' : undefined}>
+              <span className="sekme-ikon" aria-hidden>
+                {x.ikon}
+              </span>
+              <span className="sekme-ad">{x.ad}</span>
+              {x.id === 'oneri' && acil > 0 && <span className="sayac">{acil}</span>}
+            </button>
+          ))}
+        </nav>
       </header>
 
-      <main className="govde">
-        <aside className="sol" aria-label="Girdiler">
-          <div className="panel-baslik">
-            <h2>Girdiler</h2>
-            <span>Değiştirdikçe sağdaki raporlar anında güncellenir</span>
-          </div>
-          <Girdiler s={s} set={set} bildir={bildir} />
-        </aside>
-        <section className="sag" aria-label="Raporlar">
-          <Raporlar s={s} set={set} kurlar={kurlar} h={h} bildir={bildir} />
-        </section>
+      <main className="icerik">
+        {sekme === 'ozet' && <OzetEkrani {...props} />}
+        {sekme === 'bilgi' && <Girdiler s={s} set={set} bildir={bildir} />}
+        {sekme === 'borc' && <BorcEkrani {...props} />}
+        {sekme === 'oneri' && <OneriEkrani {...props} />}
+        {sekme === 'gecmis' && <GecmisEkrani {...props} />}
       </main>
 
       {mesaj && (

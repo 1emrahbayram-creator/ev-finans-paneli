@@ -1,21 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { AppState, Kurlar, Snapshot } from '../types'
-import type { KartTahmini, KrediTahmini, Oneri, Ozet, Projeksiyon, SimSonuc, Strateji, TakvimOgesi } from '../finance'
-import { STRATEJI_ADI, snapshotOlustur } from '../finance'
-import { ayAdi, ayEkle, ayKisa, buAy, gram, sayi, sure, tarihSaat, tl, tlKisa, usd, yuzde } from '../format'
+import type { AylikOdeme, KartTahmini, KrediTahmini, Oneri, Ozet, Projeksiyon, SimSonuc, Strateji } from '../finance'
+import { eksikBorcBilgisi, snapshotOlustur } from '../finance'
+import { ayAdi, ayEkle, ayKisa, buAy, gram, sure, tarihSaat, tl, tlKisa, usd, yuzde } from '../format'
 
 export interface Hesap {
   ozet: Ozet
@@ -24,8 +12,10 @@ export interface Hesap {
   sims: Record<Strateji, SimSonuc>
   proj: Projeksiyon
   oneriler: Oneri[]
-  takvim: TakvimOgesi[]
+  odemeler: AylikOdeme[]
 }
+
+export type Sekme = 'ozet' | 'bilgi' | 'borc' | 'oneri' | 'gecmis'
 
 interface Props {
   s: AppState
@@ -33,266 +23,339 @@ interface Props {
   kurlar: Kurlar
   h: Hesap
   bildir: (m: string) => void
+  git: (s: Sekme) => void
 }
 
-// Kategorik palet (sabit sıra) — bkz. README "Renkler"
-const RENK = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647']
-const IZGARA = '#e7e7e7'
-const EKSEN = '#c2c2c2'
-const ETIKET = { fill: '#666666', fontSize: 12 }
-
-type Sekme = 'ozet' | 'borc' | 'birikim' | 'oneri' | 'gecmis'
-
+const RENK = { mavi: '#257de0', turuncu: '#f47230', yesil: '#0aac23', sari: '#f2a600', kirmizi: '#dc3c3d', aqua: '#00b894', gri: '#98a2b3' }
+const IZGARA = '#eaecf0'
+const EKSEN = '#d0d5dd'
+const ETIKET = { fill: '#667085', fontSize: 12 }
 const tlFormat = (v: unknown) => tl(Number(v))
-
-export default function Raporlar({ s, set, kurlar, h, bildir }: Props) {
-  const [sekme, setSekme] = useState<Sekme>('ozet')
-  const o = h.ozet
-  const kritikSayisi = h.oneriler.filter((x) => x.seviye === 'kritik' || x.seviye === 'uyari').length
-
-  return (
-    <div className="raporlar">
-      <div className="kpi-serit">
-        <Kpi ad="Aylık gelir" deger={tl(o.gelir)} />
-        <Kpi ad="Giderler" deger={tl(o.toplamGider)} alt={`gelire oranı ${yuzde(o.giderOrani)}`} />
-        <Kpi ad="Borç ödemeleri" deger={tl(o.borcOdemesi)} alt={`gelire oranı ${yuzde(o.borcOrani)}`} />
-        <Kpi
-          ad="Serbest nakit"
-          deger={tl(o.serbestNakit)}
-          durum={o.serbestNakit < 0 ? 'kotu' : 'iyi'}
-          alt={o.serbestNakit < 0 ? '▼ bütçe açığı' : `birikim sonrası ${tl(o.birikimSonrasi)}`}
-        />
-        <Kpi
-          ad="Toplam borç"
-          deger={tl(o.toplamBorc)}
-          alt={o.toplamBorc === 0 && o.borcOdemesi > 0 ? 'güncel borçlar girilmedi' : `kart ${tlKisa(o.kartBorcu)} · kredi ${tlKisa(o.krediBorcu)}`}
-        />
-        <Kpi
-          ad="Net varlık"
-          deger={tl(o.netVarlikTL)}
-          durum={o.netVarlikTL < 0 ? 'kotu' : undefined}
-          alt={`${usd(o.netVarlikUSD)} · ${gram(o.netVarlikAltin)} altın`}
-        />
-      </div>
-
-      <div className="sekmeler" role="tablist" aria-label="Rapor bölümleri">
-        {(
-          [
-            ['ozet', 'Aylık özet'],
-            ['borc', 'Borç planı'],
-            ['birikim', 'Birikim & varlık'],
-            ['oneri', 'Öneriler'],
-            ['gecmis', 'Geçmiş'],
-          ] as [Sekme, string][]
-        ).map(([k, ad]) => (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={sekme === k}
-            className={`sekme${sekme === k ? ' aktif' : ''}`}
-            onClick={() => setSekme(k)}
-          >
-            {ad}
-            {k === 'oneri' && kritikSayisi > 0 && <span className="rozet">{kritikSayisi}</span>}
-          </button>
-        ))}
-      </div>
-
-      <div className="sekme-icerik" role="tabpanel">
-        {sekme === 'ozet' && <OzetSekmesi s={s} h={h} kurlar={kurlar} />}
-        {sekme === 'borc' && <BorcSekmesi s={s} set={set} h={h} />}
-        {sekme === 'birikim' && <BirikimSekmesi s={s} h={h} kurlar={kurlar} />}
-        {sekme === 'oneri' && <OneriSekmesi h={h} />}
-        {sekme === 'gecmis' && <GecmisSekmesi s={s} set={set} h={h} kurlar={kurlar} bildir={bildir} />}
-      </div>
-    </div>
-  )
-}
 
 // ───────────────────────── ortak parçalar ─────────────────────────
 
-function Kpi({ ad, deger, alt, durum }: { ad: string; deger: string; alt?: string; durum?: 'iyi' | 'kotu' }) {
+function Kart({ baslik, children, sag, sinif }: { baslik?: string; children: ReactNode; sag?: ReactNode; sinif?: string }) {
   return (
-    <div className={`kpi${durum ? ` ${durum}` : ''}`}>
-      <span className="kpi-ad">{ad}</span>
-      <span className="kpi-deger">{deger}</span>
-      {alt && <span className="kpi-alt">{alt}</span>}
-    </div>
-  )
-}
-
-function Kutu({
-  baslik,
-  aciklama,
-  children,
-  sag,
-  genis,
-}: {
-  baslik: string
-  aciklama?: string
-  children: ReactNode
-  sag?: ReactNode
-  genis?: boolean
-}) {
-  return (
-    <section className={`kutu${genis ? ' genis' : ''}`}>
-      <header className="kutu-ust">
-        <div>
-          <h3>{baslik}</h3>
-          {aciklama && <p className="kutu-aciklama">{aciklama}</p>}
-        </div>
-        {sag}
-      </header>
+    <section className={`kart ${sinif ?? ''}`}>
+      {(baslik || sag) && (
+        <header className="kart-ust">
+          {baslik && <h3>{baslik}</h3>}
+          {sag}
+        </header>
+      )}
       {children}
     </section>
   )
 }
 
-// ───────────────────────── Özet ─────────────────────────
+type Ton = 'iyi' | 'dikkat' | 'kotu' | 'notr'
 
-function OzetSekmesi({ s, h, kurlar }: { s: AppState; h: Hesap; kurlar: Kurlar }) {
-  const o = h.ozet
-  const birikim = Math.min(s.birikim.aylikKatki, Math.max(0, o.serbestNakit))
-  const dilimler = [
-    { ad: 'Sabit giderler', tutar: o.sabitGider },
-    { ad: 'Değişken giderler', tutar: o.degiskenGider },
-    { ad: 'Kart ödemeleri', tutar: o.kartPlanli },
-    { ad: 'Kredi taksitleri', tutar: o.krediTaksit },
-    { ad: 'Birikim', tutar: birikim },
-    { ad: 'Kalan', tutar: Math.max(0, o.serbestNakit - birikim) },
-  ]
-  const payda = Math.max(o.gelir, o.toplamGider + o.borcOdemesi, 1)
-
+function Ilerleme({ oran, ton, etiket }: { oran: number; ton: Ton; etiket?: string }) {
   return (
-    <div className="sekme-izgara">
-      <Kutu
-        baslik="Gelir nereye gidiyor?"
-        aciklama={o.serbestNakit < 0 ? `Giderler geliri ${tl(-o.serbestNakit)} aşıyor.` : `Aylık ${tl(o.gelir)} gelirin dağılımı`}
-      >
-        <div className="segment-cubuk" role="img" aria-label="Gelir dağılımı">
-          {dilimler.map((d, i) =>
-            d.tutar > 0 ? (
-              <div
-                key={d.ad}
-                className="segment"
-                style={{ flexGrow: d.tutar / payda, background: RENK[i] }}
-                title={`${d.ad}: ${tl(d.tutar)} (${yuzde((d.tutar / payda) * 100)})`}
-              />
-            ) : null,
-          )}
-        </div>
-        <ul className="lejant">
-          {dilimler.map((d, i) => (
-            <li key={d.ad}>
-              <span className="nokta" style={{ background: RENK[i] }} />
-              <span className="lejant-ad">{d.ad}</span>
-              <span className="lejant-deger">{tl(d.tutar)}</span>
-              <span className="lejant-oran">{o.gelir > 0 ? yuzde((d.tutar / o.gelir) * 100) : '—'}</span>
-            </li>
-          ))}
-        </ul>
-      </Kutu>
-
-      <Kutu baslik="Kategoriye göre aylık giderler" aciklama="Borç ödemeleri dahil, büyükten küçüğe">
-        <ResponsiveContainer width="100%" height={Math.max(180, o.kategoriler.length * 30 + 30)}>
-          <BarChart data={o.kategoriler} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
-            <CartesianGrid horizontal={false} stroke={IZGARA} />
-            <XAxis type="number" tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} />
-            <YAxis type="category" dataKey="ad" width={118} tick={ETIKET} stroke={EKSEN} />
-            <Tooltip formatter={tlFormat} cursor={{ fill: 'rgba(37,125,224,0.06)' }} />
-            <Bar dataKey="tutar" name="Tutar" fill={RENK[0]} radius={[0, 4, 4, 0]} barSize={16} animationDuration={450} />
-          </BarChart>
-        </ResponsiveContainer>
-      </Kutu>
-
-      <Kutu baslik="Yaklaşan ödemeler ve gelirler" aciklama="Önümüzdeki 30 gün, güne göre">
-        <ul className="takvim">
-          {h.takvim.slice(0, 12).map((t, i) => (
-            <li key={i} className={`takvim-${t.tur}`}>
-              <span className="takvim-gun">{t.kalanGun === 0 ? 'Bugün' : `${t.kalanGun} gün`}</span>
-              <span className="takvim-ad">
-                {t.ad} <small>(her ayın {t.gun}. günü)</small>
-              </span>
-              <span className="takvim-tutar">{t.tur === 'gelir' ? `+${tl(t.tutar)}` : tl(t.tutar)}</span>
-            </li>
-          ))}
-          {h.takvim.length === 0 && <li className="bos">Ödeme günü girilmiş kalem yok. Soldaki "Gün" alanlarını doldurun.</li>}
-        </ul>
-      </Kutu>
-
-      <Kutu baslik="Varlık ve borç dengesi" aciklama={`Kurlar: $ ${sayi(kurlar.usd)} · € ${sayi(kurlar.eur)} · gr ${sayi(kurlar.gramAltin)}`}>
-        <table className="tablo kompakt">
-          <tbody>
-            <tr>
-              <td>TL birikim</td>
-              <td className="sag">{tl(s.birikim.tl)}</td>
-            </tr>
-            <tr>
-              <td>Dolar ({sayi(s.birikim.usd)} $)</td>
-              <td className="sag">{tl(s.birikim.usd * kurlar.usd)}</td>
-            </tr>
-            <tr>
-              <td>Euro ({sayi(s.birikim.eur)} €)</td>
-              <td className="sag">{tl(s.birikim.eur * kurlar.eur)}</td>
-            </tr>
-            <tr>
-              <td>Altın ({gram(s.birikim.altinGram)})</td>
-              <td className="sag">{tl(s.birikim.altinGram * kurlar.gramAltin)}</td>
-            </tr>
-            <tr className="ara-toplam">
-              <td>Toplam varlık</td>
-              <td className="sag">{tl(o.birikimTL)}</td>
-            </tr>
-            <tr>
-              <td>Kart borçları</td>
-              <td className="sag eksi">−{tl(o.kartBorcu)}</td>
-            </tr>
-            <tr>
-              <td>Kredi / diğer borçlar</td>
-              <td className="sag eksi">−{tl(o.krediBorcu)}</td>
-            </tr>
-            <tr className="toplam">
-              <td>Net varlık</td>
-              <td className="sag">
-                {tl(o.netVarlikTL)}
-                <div className="kucuk">
-                  {usd(o.netVarlikUSD)} · {gram(o.netVarlikAltin)}
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </Kutu>
+    <div className={`ilerleme ${ton}`} role="progressbar" aria-valuenow={Math.round(oran)} aria-valuemin={0} aria-valuemax={100} aria-label={etiket}>
+      <div className="ilerleme-dolu" style={{ width: `${Math.max(0, Math.min(100, oran))}%` }} />
     </div>
   )
 }
 
-// ───────────────────────── Borç planı ─────────────────────────
-
-const STRATEJI_RENK: Record<Strateji, string> = {
-  mevcut: RENK[0],
-  cig: RENK[1],
-  kartopu: RENK[2],
-  asgari: RENK[7],
-}
-const STRATEJI_SIRA: Strateji[] = ['mevcut', 'cig', 'kartopu', 'asgari']
-
-function bitisAyi(ay: number) {
-  return Number.isFinite(ay) ? ayAdi(ayEkle(ay)) : 'Bitmiyor'
+function Rozet({ ton, children }: { ton: Ton; children: ReactNode }) {
+  return <span className={`rozet ${ton}`}>{children}</span>
 }
 
-function BorcSekmesi({ s, set, h }: { s: AppState; set: Props['set']; h: Hesap }) {
+function Bos({ children, eylem }: { children: ReactNode; eylem?: ReactNode }) {
+  return (
+    <div className="bos-durum">
+      <p>{children}</p>
+      {eylem}
+    </div>
+  )
+}
+
+const SEVIYE: Record<Oneri['seviye'], { ikon: string; ad: string; ton: Ton }> = {
+  kritik: { ikon: '!', ad: 'Acil', ton: 'kotu' },
+  uyari: { ikon: '!', ad: 'Dikkat', ton: 'dikkat' },
+  bilgi: { ikon: 'i', ad: 'Fırsat', ton: 'notr' },
+  iyi: { ikon: '✓', ad: 'İyi', ton: 'iyi' },
+}
+
+function OneriListesi({ liste }: { liste: Oneri[] }) {
+  return (
+    <ul className="oneriler">
+      {liste.map((x, i) => (
+        <li key={i} className={`oneri ${SEVIYE[x.seviye].ton}`}>
+          <span className="oneri-ikon" aria-hidden>
+            {SEVIYE[x.seviye].ikon}
+          </span>
+          <div>
+            <Rozet ton={SEVIYE[x.seviye].ton}>{SEVIYE[x.seviye].ad}</Rozet>
+            <strong className="oneri-baslik">{x.baslik}</strong>
+            <p>{x.metin}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// ───────────────────────── ÖZET ─────────────────────────
+
+const DURUM_ADI: Record<AylikOdeme['durum'], string> = { odendi: 'Ödendi', gecikti: 'Gecikti', yaklasiyor: 'Yaklaşıyor', bekliyor: 'Ödenmedi' }
+const DURUM_TON: Record<AylikOdeme['durum'], Ton> = { odendi: 'iyi', gecikti: 'kotu', yaklasiyor: 'dikkat', bekliyor: 'notr' }
+const TUR_ADI: Record<AylikOdeme['tur'], string> = { gider: 'Gider', kart: 'Kredi kartı', kredi: 'Kredi taksiti' }
+
+function gunMetni(x: AylikOdeme) {
+  if (x.kalanGun === null) return ''
+  if (x.durum === 'odendi') return `ayın ${x.gun}. günü`
+  if (x.kalanGun < 0) return `${-x.kalanGun} gün gecikti`
+  if (x.kalanGun === 0) return 'bugün son gün'
+  return `${x.kalanGun} gün kaldı`
+}
+
+export function OzetEkrani({ s, set, h, git }: Props) {
+  const o = h.ozet
+  const odemeler = h.odemeler
+  const odenenTutar = odemeler.filter((x) => x.durum === 'odendi').reduce((a, x) => a + x.tutar, 0)
+  const toplamOdeme = odemeler.reduce((a, x) => a + x.tutar, 0)
+  const odenenSayi = odemeler.filter((x) => x.durum === 'odendi').length
+  const geciken = odemeler.filter((x) => x.durum === 'gecikti').length
+
+  const borcTon: Ton = o.borcOrani > 40 ? 'kotu' : o.borcOrani > 30 ? 'dikkat' : 'iyi'
+  const borcDurum = o.borcOrani > 40 ? 'Riskli' : o.borcOrani > 30 ? 'Dikkat' : 'İyi'
+
+  const birikim = Math.min(s.birikim.aylikKatki, Math.max(0, o.serbestNakit))
+  const dilimler = [
+    { ad: 'Giderler', tutar: o.toplamGider, renk: RENK.mavi },
+    { ad: 'Kart ödemeleri', tutar: o.kartPlanli, renk: RENK.turuncu },
+    { ad: 'Kredi taksitleri', tutar: o.krediTaksit, renk: RENK.sari },
+    { ad: 'Birikim', tutar: birikim, renk: RENK.yesil },
+    { ad: 'Kalan', tutar: Math.max(0, o.serbestNakit - birikim), renk: RENK.aqua },
+  ]
+  const payda = Math.max(o.gelir, o.toplamGider + o.borcOdemesi, 1)
+
+  const aylikZorunlu = o.toplamGider + o.kartAsgari + o.krediTaksit
+  const fonHedef = aylikZorunlu * s.ayarlar.acilFonAy
+  const enBuyuk = [...odemeler].sort((a, b) => b.tutar - a.tutar).slice(0, 6)
+  const enBuyukMax = enBuyuk[0]?.tutar || 1
+
+  const isaretle = (id: string) =>
+    set((x) => {
+      const ay = buAy()
+      const liste = new Set(x.odenenler?.[ay] ?? [])
+      if (liste.has(id)) liste.delete(id)
+      else liste.add(id)
+      return { ...x, odenenler: { ...x.odenenler, [ay]: [...liste] } }
+    })
+
+  return (
+    <div className="ekran">
+      <section className={`hero ${o.serbestNakit < 0 ? 'kotu' : 'iyi'}`}>
+        <span className="hero-etiket">{ayAdi(buAy())} · bu ay elinizde kalan</span>
+        <span className="hero-deger">{tl(o.serbestNakit)}</span>
+        <span className="hero-alt">
+          {o.serbestNakit < 0 ? 'Gelir giderleri karşılamıyor. ' : ''}
+          Gelir {tl(o.gelir)} − giderler {tl(o.toplamGider)} − borç ödemeleri {tl(o.borcOdemesi)}
+        </span>
+      </section>
+
+      <div className="kutucuklar">
+        <div className="kutucuk iyi">
+          <span className="kutucuk-ad">Gelir</span>
+          <span className="kutucuk-deger">{tl(o.gelir)}</span>
+        </div>
+        <div className="kutucuk">
+          <span className="kutucuk-ad">Giderler</span>
+          <span className="kutucuk-deger">{tl(o.toplamGider)}</span>
+        </div>
+        <div className="kutucuk kotu">
+          <span className="kutucuk-ad">Borç ödemeleri</span>
+          <span className="kutucuk-deger">{tl(o.borcOdemesi)}</span>
+        </div>
+        <div className="kutucuk kotu">
+          <span className="kutucuk-ad">Toplam borç</span>
+          <span className="kutucuk-deger">{o.toplamBorc > 0 ? tl(o.toplamBorc) : '—'}</span>
+          {o.toplamBorc === 0 && o.borcOdemesi > 0 && (
+            <button type="button" className="mini-link" onClick={() => git('bilgi')}>
+              Güncel borçları gir
+            </button>
+          )}
+        </div>
+      </div>
+
+      {o.gelir > 0 && (
+        <Kart baslik="Gelirinizden borca giden pay" sag={<Rozet ton={borcTon}>{borcDurum}</Rozet>}>
+          <div className="buyuk-oran">
+            <span className={`oran-deger ${borcTon}`}>{yuzde(o.borcOrani)}</span>
+            <span className="oran-aciklama">Sağlıklı sınır en fazla %30–40</span>
+          </div>
+          <Ilerleme oran={o.borcOrani} ton={borcTon} etiket="Borç ödemelerinin gelire oranı" />
+        </Kart>
+      )}
+
+      <Kart
+        baslik="Bu ayın ödemeleri"
+        sag={geciken > 0 ? <Rozet ton="kotu">{geciken} gecikti</Rozet> : odenenSayi === odemeler.length && odemeler.length > 0 ? <Rozet ton="iyi">Hepsi ödendi</Rozet> : undefined}
+      >
+        {odemeler.length === 0 ? (
+          <Bos eylem={<button className="btn" onClick={() => git('bilgi')}>Bilgileri gir</button>}>Henüz ödeme yok.</Bos>
+        ) : (
+          <>
+            <div className="ilerleme-baslik">
+              <span>
+                <strong>{odenenSayi}</strong> / {odemeler.length} ödendi
+              </span>
+              <span>
+                {tl(odenenTutar)} / {tl(toplamOdeme)}
+              </span>
+            </div>
+            <Ilerleme oran={toplamOdeme > 0 ? (odenenTutar / toplamOdeme) * 100 : 0} ton="iyi" etiket="Ödenen tutar" />
+            <p className="ipucu">Ödediğiniz kalemin üstüne dokunun, "Ödendi" olarak işaretlensin.</p>
+            <ul className="odemeler">
+              {odemeler.map((x) => (
+                <li key={x.id}>
+                  <button type="button" className={`odeme ${x.durum}`} onClick={() => isaretle(x.id)} aria-pressed={x.durum === 'odendi'}>
+                    <span className="odeme-kutu" aria-hidden>
+                      {x.durum === 'odendi' ? '✓' : ''}
+                    </span>
+                    <span className="odeme-ad">
+                      {x.ad}
+                      <small>
+                        {TUR_ADI[x.tur]}
+                        {gunMetni(x) ? ` · ${gunMetni(x)}` : ''}
+                      </small>
+                    </span>
+                    <span className="odeme-sag">
+                      <span className="odeme-tutar">{tl(x.tutar)}</span>
+                      <Rozet ton={DURUM_TON[x.durum]}>{DURUM_ADI[x.durum]}</Rozet>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Kart>
+
+      {h.oneriler.length > 0 && (
+        <Kart
+          baslik="Size önerilerim"
+          sag={
+            <button type="button" className="mini-link" onClick={() => git('oneri')}>
+              Tümü ({h.oneriler.length}) →
+            </button>
+          }
+        >
+          <OneriListesi liste={h.oneriler.slice(0, 3)} />
+        </Kart>
+      )}
+
+      <Kart baslik="Para nereye gidiyor?">
+        <div className="segment-cubuk" role="img" aria-label="Gelirin dağılımı">
+          {dilimler.map((d) => (d.tutar > 0 ? <div key={d.ad} className="segment" style={{ flexGrow: d.tutar / payda, background: d.renk }} /> : null))}
+        </div>
+        <ul className="lejant">
+          {dilimler
+            .filter((d) => d.tutar > 0)
+            .map((d) => (
+              <li key={d.ad}>
+                <span className="nokta" style={{ background: d.renk }} />
+                <span>{d.ad}</span>
+                <strong>{tl(d.tutar)}</strong>
+                <span className="soluk">{o.gelir > 0 ? yuzde((d.tutar / o.gelir) * 100) : ''}</span>
+              </li>
+            ))}
+        </ul>
+      </Kart>
+
+      {enBuyuk.length > 0 && (
+        <Kart baslik="En büyük ödemeleriniz">
+          <ul className="cubuk-liste">
+            {enBuyuk.map((x) => (
+              <li key={x.id}>
+                <span className="cubuk-ad">{x.ad}</span>
+                <span className="cubuk-yol">
+                  <span className={`cubuk-dolu ${x.tur === 'gider' ? '' : 'borc'}`} style={{ width: `${(x.tutar / enBuyukMax) * 100}%` }} />
+                </span>
+                <strong>{tl(x.tutar)}</strong>
+              </li>
+            ))}
+          </ul>
+        </Kart>
+      )}
+
+      <Kart baslik="Hedefler">
+        <div className="hedef">
+          <div className="ilerleme-baslik">
+            <span>Acil durum parası ({s.ayarlar.acilFonAy} aylık zorunlu gider)</span>
+            <strong>{fonHedef > 0 ? yuzde((o.birikimTL / fonHedef) * 100) : '—'}</strong>
+          </div>
+          <Ilerleme oran={fonHedef > 0 ? (o.birikimTL / fonHedef) * 100 : 0} ton={o.birikimTL >= fonHedef ? 'iyi' : 'dikkat'} etiket="Acil durum parası" />
+          <span className="soluk">
+            {tl(o.birikimTL)} / {tl(fonHedef)}
+          </span>
+        </div>
+        {s.birikim.hedefTutar > 0 ? (
+          <div className="hedef">
+            <div className="ilerleme-baslik">
+              <span>{s.birikim.hedefAd || 'Birikim hedefi'}</span>
+              <strong>{yuzde((o.birikimTL / s.birikim.hedefTutar) * 100)}</strong>
+            </div>
+            <Ilerleme oran={(o.birikimTL / s.birikim.hedefTutar) * 100} ton="iyi" etiket="Birikim hedefi" />
+            <span className="soluk">
+              {tl(o.birikimTL)} / {tl(s.birikim.hedefTutar)}
+              {h.proj.hedefAy ? ` · tahmini ulaşma: ${ayAdi(h.proj.hedefAy)}` : ''}
+            </span>
+          </div>
+        ) : (
+          <button type="button" className="mini-link" onClick={() => git('bilgi')}>
+            + Birikim hedefi belirle
+          </button>
+        )}
+      </Kart>
+
+      {s.kartlar.length > 0 && (
+        <Kart baslik="Kartlarım">
+          <ul className="kart-durum">
+            {s.kartlar.map((k) => {
+              const t = h.kartT.find((x) => x.kart.id === k.id)
+              const kullanim = k.limit > 0 ? (k.borc / k.limit) * 100 : null
+              return (
+                <li key={k.id}>
+                  <div className="ilerleme-baslik">
+                    <strong>{k.ad || 'Kart'}</strong>
+                    <span>{k.borc > 0 ? `Borç ${tl(k.borc)}` : <span className="soluk">güncel borç girilmedi</span>}</span>
+                  </div>
+                  {kullanim !== null && (
+                    <>
+                      <Ilerleme oran={kullanim} ton={kullanim >= 80 ? 'kotu' : kullanim >= 50 ? 'dikkat' : 'iyi'} etiket="Limit kullanımı" />
+                      <span className="soluk">Limitin {yuzde(kullanim)}'si kullanılıyor</span>
+                    </>
+                  )}
+                  {t && Number.isFinite(t.planli.ay) && (
+                    <span className="soluk">
+                      Bu ödemeyle {sure(t.planli.ay)} içinde biter ({ayAdi(ayEkle(t.planli.ay))})
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </Kart>
+      )}
+    </div>
+  )
+}
+
+// ───────────────────────── BORÇ PLANI ─────────────────────────
+
+export function BorcEkrani({ s, set, h, git }: Props) {
   const sims = h.sims
-  const toplamBorc = h.ozet.toplamBorc
-
+  const eksik = eksikBorcBilgisi(s)
   const veri = useMemo(() => {
-    const uzunluk = Math.min(
-      121,
-      Math.max(...STRATEJI_SIRA.map((k) => (Number.isFinite(sims[k].ay) ? sims[k].seri.length : 61)), 2),
-    )
+    const anahtar: Strateji[] = ['mevcut', 'cig', 'asgari']
+    const uzunluk = Math.min(121, Math.max(...anahtar.map((k) => (Number.isFinite(sims[k].ay) ? sims[k].seri.length : 61)), 2))
     return Array.from({ length: uzunluk }, (_, i) => {
       const satir: Record<string, number | string> = { ay: ayKisa(ayEkle(i)) }
-      for (const k of STRATEJI_SIRA) {
+      for (const k of anahtar) {
         const seri = sims[k].seri
         satir[k] = i < seri.length ? Math.round(seri[i]) : Number.isFinite(sims[k].ay) ? 0 : Math.round(seri[seri.length - 1])
       }
@@ -300,473 +363,248 @@ function BorcSekmesi({ s, set, h }: { s: AppState; set: Props['set']; h: Hesap }
     })
   }, [sims])
 
-  const enIyi = STRATEJI_SIRA.filter((k) => Number.isFinite(sims[k].ay)).sort(
-    (a, b) => sims[a].toplamFaiz - sims[b].toplamFaiz,
-  )[0]
-
-  if (toplamBorc <= 0) {
+  if (h.ozet.toplamBorc <= 0) {
     return (
-      <div className="sekme-izgara">
-        <Kutu baslik="Borç planı">
-          <p className="bos">
-            {h.ozet.borcOdemesi > 0
-              ? 'Kart ve kredi ödemeleriniz var ama güncel borç / kalan anapara girilmemiş. Ne zaman biteceğini ve toplam faizi görmek için soldan güncel borç, aylık faiz ve kalan taksit sayısını girin.'
-              : 'Kayıtlı kart borcu ya da kredi yok.'}
-          </p>
-        </Kutu>
+      <div className="ekran">
+        <Kart baslik="Borç planı">
+          <Bos eylem={<button className="btn" onClick={() => git('bilgi')}>Bilgileri gir</button>}>
+            {h.ozet.borcOdemesi > 0 ? (
+              <>
+                Borçlarınızın <strong>ne zaman biteceğini</strong> ve <strong>ne kadar faiz</strong> ödeyeceğinizi hesaplayabilmem için kartların{' '}
+                <strong>güncel borcunu</strong> ve kredilerin <strong>kalan taksit sayısını</strong> girin.
+                {eksik.length > 0 && <span className="eksik-liste">Eksik: {eksik.join(', ')}</span>}
+              </>
+            ) : (
+              'Kayıtlı kart borcu ya da kredi yok.'
+            )}
+          </Bos>
+        </Kart>
       </div>
     )
   }
 
+  const mevcut = sims.mevcut
+  const cig = sims.cig
+  const kazanc = Number.isFinite(mevcut.ay) && Number.isFinite(cig.ay) ? mevcut.ay - cig.ay : 0
+  const faizFarki = mevcut.toplamFaiz - cig.toplamFaiz
   const maksEkstra = Math.max(20000, Math.ceil(Math.max(0, h.ozet.serbestNakit) / 1000) * 1000)
+  const sira = [...cig.bitisler].filter((b) => b.ay !== null).sort((a, b) => (a.ay ?? 0) - (b.ay ?? 0))
 
   return (
-    <div className="sekme-izgara">
-      <Kutu
-        genis baslik="Strateji karşılaştırması"
-        aciklama="Aynı borçlar dört farklı ödeme yaklaşımıyla ne zaman biter, ne kadar faiz ödenir?"
-        sag={
-          <label className="kaydirici">
-            <span>
-              Çığ/kartopu için ekstra: <strong>{tl(s.ayarlar.ekstraBorcOdeme)}</strong>/ay
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={maksEkstra}
-              step={500}
-              value={s.ayarlar.ekstraBorcOdeme}
-              onChange={(e) => set((x) => ({ ...x, ayarlar: { ...x.ayarlar, ekstraBorcOdeme: Number(e.target.value) } }))}
-              aria-label="Ekstra aylık borç ödemesi"
-            />
-          </label>
-        }
-      >
-        <table className="tablo">
-          <thead>
-            <tr>
-              <th>Yaklaşım</th>
-              <th className="sag">Borçsuz kalma</th>
-              <th className="sag">Bitiş</th>
-              <th className="sag">Toplam faiz</th>
-              <th className="sag">Toplam ödeme</th>
-            </tr>
-          </thead>
-          <tbody>
-            {STRATEJI_SIRA.map((k) => (
-              <tr key={k} className={k === enIyi ? 'vurgu' : undefined}>
-                <td>
-                  <span className="nokta" style={{ background: STRATEJI_RENK[k] }} />
-                  {STRATEJI_ADI[k]}
-                  {k === enIyi && <span className="etiket iyi">✓ en az faiz</span>}
-                </td>
-                <td className="sag">{sure(sims[k].ay)}</td>
-                <td className="sag">{bitisAyi(sims[k].ay)}</td>
-                <td className="sag">{Number.isFinite(sims[k].ay) ? tl(sims[k].toplamFaiz) : '—'}</td>
-                <td className="sag">{Number.isFinite(sims[k].ay) ? tl(sims[k].toplamOdeme) : '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="not">
-          Mevcut plan: kartlara planlı ödeme, kredilere taksit. Çığ/kartopu: aynı bütçe + ekstra; biten borcun ödemesi sıradaki borca aktarılır.
-          {s.ayarlar.vergiDahil ? ' Kart faizlerine KKDF+BSMV dahildir.' : ''}
-        </p>
-      </Kutu>
-
-      <Kutu genis baslik="Toplam borç — ay ay" aciklama="Her yaklaşımda kalan toplam borç (TL)">
-        <ResponsiveContainer width="100%" height={260}>
-          <LineChart data={veri} margin={{ left: 8, right: 16, top: 8, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke={IZGARA} />
-            <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} interval="preserveStartEnd" minTickGap={24} />
-            <YAxis tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} width={64} />
-            <Tooltip formatter={tlFormat} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            {STRATEJI_SIRA.map((k) => (
-              <Line
-                key={k}
-                type="monotone"
-                dataKey={k}
-                name={STRATEJI_ADI[k]}
-                stroke={STRATEJI_RENK[k]}
-                strokeWidth={2}
-                dot={false}
-                animationDuration={450}
-                strokeDasharray={k === 'asgari' ? '5 4' : undefined}
-              />
-            ))}
-          </LineChart>
-        </ResponsiveContainer>
-      </Kutu>
-
-      {h.kartT.length > 0 && (
-        <Kutu genis baslik="Kart bazında tahmin" aciklama="Her kart tek başına: sadece asgari / planlı ödeme / planlı + ekstra">
-          <div className="tablo-kaydir">
-            <table className="tablo">
-              <thead>
-                <tr>
-                  <th>Kart</th>
-                  <th className="sag">Borç</th>
-                  <th className="sag">Efektif faiz</th>
-                  <th className="sag">Sadece asgari</th>
-                  <th className="sag">Planlı ödeme ile</th>
-                  <th className="sag">Ekstra ile</th>
-                </tr>
-              </thead>
-              <tbody>
-                {h.kartT.map((t) => (
-                  <tr key={t.kart.id}>
-                    <td>
-                      {t.kart.ad || 'Kart'}
-                      <div className="kucuk">bu ay faiz ≈ {tl(t.aylikFaiz)}</div>
-                    </td>
-                    <td className="sag">{tl(t.kart.borc)}</td>
-                    <td className="sag">%{sayi(t.efektifFaiz)}/ay</td>
-                    <td className="sag">
-                      {sure(t.asgari.ay)}
-                      <div className="kucuk">{Number.isFinite(t.asgari.ay) ? `${tl(t.asgari.faiz)} faiz` : ''}</div>
-                    </td>
-                    <td className="sag">
-                      <strong>{sure(t.planli.ay)}</strong>
-                      <div className="kucuk">
-                        {Number.isFinite(t.planli.ay) ? `${bitisAyi(t.planli.ay)} · ${tl(t.planli.faiz)} faiz` : 'faizi karşılamıyor'}
-                      </div>
-                    </td>
-                    <td className="sag">
-                      {sure(t.fazla.ay)}
-                      <div className="kucuk">
-                        +{tl(t.fazla.ekstra)}/ay · {tl(t.fazla.faiz)} faiz
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Kutu>
-      )}
-
-      {h.krediT.length > 0 && (
-        <Kutu baslik="Krediler">
-          <table className="tablo">
-            <thead>
-              <tr>
-                <th>Kredi</th>
-                <th className="sag">Kalan anapara</th>
-                <th className="sag">Taksit</th>
-                <th className="sag">Bitiş</th>
-                <th className="sag">Kalan faiz</th>
-              </tr>
-            </thead>
-            <tbody>
-              {h.krediT.map((t) => (
-                <tr key={t.kredi.id}>
-                  <td>{t.kredi.ad || 'Kredi'}</td>
-                  <td className="sag">{tl(t.kredi.kalanAnapara)}</td>
-                  <td className="sag">{tl(t.kredi.taksit)}</td>
-                  <td className="sag">
-                    {ayAdi(t.bitis)}
-                    <div className="kucuk">{sure(t.kredi.kalanAy)} sonra</div>
-                  </td>
-                  <td className="sag">{tl(t.kalanFaiz)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Kutu>
-      )}
-
-      <Kutu baslik="Çığ yönteminde borçların kapanma sırası">
-        <ol className="sira-liste">
-          {[...sims.cig.bitisler]
-            .sort((a, b) => (a.ay ?? 1e9) - (b.ay ?? 1e9))
-            .map((b) => (
-              <li key={b.id}>
-                <span>{b.ad}</span>
-                <span className="kucuk">{b.ay ? `${sure(b.ay)} sonra · ${ayAdi(ayEkle(b.ay))}` : 'bitmiyor'}</span>
-              </li>
-            ))}
-        </ol>
-      </Kutu>
-    </div>
-  )
-}
-
-// ───────────────────────── Birikim ─────────────────────────
-
-function BirikimSekmesi({ s, h, kurlar }: { s: AppState; h: Hesap; kurlar: Kurlar }) {
-  const p = h.proj
-  const veri = p.noktalar.map((n) => ({
-    ay: ayKisa(n.ay),
-    birikim: Math.round(n.birikim),
-    borc: Math.round(n.borc),
-    net: Math.round(n.netVarlik),
-  }))
-  const son = p.noktalar[p.noktalar.length - 1]
-  const o = h.ozet
-  const aylikZorunlu = o.toplamGider + o.kartAsgari + o.krediTaksit
-  const fonAy = aylikZorunlu > 0 ? o.birikimTL / aylikZorunlu : 0
-  const varliklar = [
-    { ad: 'TL', tutar: s.birikim.tl },
-    { ad: 'Dolar', tutar: s.birikim.usd * kurlar.usd },
-    { ad: 'Euro', tutar: s.birikim.eur * kurlar.eur },
-    { ad: 'Altın', tutar: s.birikim.altinGram * kurlar.gramAltin },
-  ]
-
-  return (
-    <div className="sekme-izgara">
-      <div className="mini-kpiler">
-        <Kpi
-          ad="Bugünkü birikim"
-          deger={tl(o.birikimTL)}
-          alt={`${usd(o.birikimTL / (kurlar.usd || 1))} · ${gram(o.birikimTL / (kurlar.gramAltin || 1))}`}
-        />
-        <Kpi
-          ad={s.birikim.hedefAd || 'Hedef'}
-          deger={s.birikim.hedefTutar > 0 ? tl(s.birikim.hedefTutar) : '—'}
-          alt={
-            p.hedefAy
-              ? `ulaşma: ${ayAdi(p.hedefAy)} (${sure(p.hedefAySayisi ?? 0)})`
-              : s.birikim.hedefTutar > 0
-                ? '10 yılda ulaşılamıyor'
-                : 'hedef girilmedi'
-          }
-          durum={p.hedefAy ? 'iyi' : undefined}
-        />
-        <Kpi
-          ad="Hedef tarihe yetişmek için"
-          deger={p.hedefIcinGerekenKatki !== null ? `${tl(p.hedefIcinGerekenKatki)}/ay` : '—'}
-          alt={s.birikim.hedefTarih ? `${ayAdi(s.birikim.hedefTarih)} hedefi · şu an ${tl(s.birikim.aylikKatki)}/ay` : undefined}
-        />
-        <Kpi
-          ad="Acil durum fonu"
-          deger={`${sayi(fonAy)} ay`}
-          alt={`hedef ${s.ayarlar.acilFonAy} ay = ${tl(aylikZorunlu * s.ayarlar.acilFonAy)}`}
-          durum={fonAy >= s.ayarlar.acilFonAy ? 'iyi' : fonAy < 2 ? 'kotu' : undefined}
-        />
+    <div className="ekran">
+      <div className="kutucuklar iki">
+        <div className="kutucuk kotu genis">
+          <span className="kutucuk-ad">Şu anki planla borçlar biter</span>
+          <span className="kutucuk-deger">{Number.isFinite(mevcut.ay) ? ayAdi(ayEkle(mevcut.ay)) : 'Bitmiyor'}</span>
+          <span className="kutucuk-alt">
+            {sure(mevcut.ay)} · toplam faiz {Number.isFinite(mevcut.ay) ? tl(mevcut.toplamFaiz) : '—'}
+          </span>
+        </div>
+        <div className="kutucuk iyi genis">
+          <span className="kutucuk-ad">Önerilen yöntemle biter</span>
+          <span className="kutucuk-deger">{Number.isFinite(cig.ay) ? ayAdi(ayEkle(cig.ay)) : 'Bitmiyor'}</span>
+          <span className="kutucuk-alt">
+            {kazanc > 0 ? `${sure(kazanc)} erken · ${tl(faizFarki)} daha az faiz` : `${sure(cig.ay)} · toplam faiz ${tl(cig.toplamFaiz)}`}
+          </span>
+        </div>
       </div>
 
-      <Kutu
-        genis baslik="Birikim, borç ve net varlık projeksiyonu"
-        aciklama={`Mevcut plana göre; TL birikime yıllık %${sayi(s.birikim.getiriYillik)} getiri, döviz ve altın bugünkü kurla sabit varsayılmıştır.`}
-      >
-        <ResponsiveContainer width="100%" height={280}>
-          <LineChart data={veri} margin={{ left: 8, right: 16, top: 8, bottom: 0 }}>
+      <Kart baslik="Önerilen yöntem nedir?">
+        <p className="metin">
+          Her borcun asgarisini/taksitini ödeyin; artan parayı <strong>faizi en yüksek borca</strong> yatırın. O borç bitince onun ödemesini sıradakine
+          ekleyin.
+        </p>
+        <label className="kaydirici">
+          <span>
+            Borca her ay fazladan ayıracağım: <strong>{tl(s.ayarlar.ekstraBorcOdeme)}</strong>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={maksEkstra}
+            step={500}
+            value={s.ayarlar.ekstraBorcOdeme}
+            onChange={(e) => set((x) => ({ ...x, ayarlar: { ...x.ayarlar, ekstraBorcOdeme: Number(e.target.value) } }))}
+          />
+        </label>
+        {sira.length > 0 && (
+          <ol className="sira-liste">
+            {sira.map((b, i) => (
+              <li key={b.id}>
+                <strong>
+                  {i + 1}. {b.ad}
+                </strong>
+                <span className="soluk">
+                  {sure(b.ay ?? 0)} sonra kapanır ({ayAdi(ayEkle(b.ay ?? 0))})
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Kart>
+
+      <Kart baslik="Kalan borç ay ay">
+        <ResponsiveContainer width="100%" height={240}>
+          <LineChart data={veri} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke={IZGARA} />
-            <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} interval="preserveStartEnd" minTickGap={24} />
-            <YAxis tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} width={64} />
+            <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} interval="preserveStartEnd" minTickGap={28} />
+            <YAxis tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} width={58} />
             <Tooltip formatter={tlFormat} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            {s.birikim.hedefTutar > 0 && (
-              <ReferenceLine
-                y={s.birikim.hedefTutar}
-                stroke="#666666"
-                strokeDasharray="4 4"
-                label={{ value: 'Hedef', position: 'insideTopLeft', fill: '#666666', fontSize: 12 }}
-              />
-            )}
-            <ReferenceLine y={0} stroke={EKSEN} />
-            <Line type="monotone" dataKey="birikim" name="Birikim" stroke={RENK[0]} strokeWidth={2} dot={false} animationDuration={450} />
-            <Line type="monotone" dataKey="borc" name="Toplam borç" stroke={RENK[7]} strokeWidth={2} dot={false} animationDuration={450} />
-            <Line type="monotone" dataKey="net" name="Net varlık" stroke={RENK[2]} strokeWidth={2} dot={false} animationDuration={450} />
+            <Legend wrapperStyle={{ fontSize: 13 }} />
+            <Line type="monotone" dataKey="mevcut" name="Şu anki plan" stroke={RENK.mavi} strokeWidth={2.5} dot={false} animationDuration={400} />
+            <Line type="monotone" dataKey="cig" name="Önerilen" stroke={RENK.yesil} strokeWidth={2.5} dot={false} animationDuration={400} />
+            <Line type="monotone" dataKey="asgari" name="Sadece asgari" stroke={RENK.kirmizi} strokeWidth={2} strokeDasharray="5 4" dot={false} animationDuration={400} />
           </LineChart>
         </ResponsiveContainer>
-        {son && (
-          <p className="not">
-            {ayAdi(son.ay)} itibarıyla tahmini birikim <strong>{tl(son.birikim)}</strong>, kalan borç <strong>{tl(son.borc)}</strong>, net
-            varlık <strong>{tl(son.netVarlik)}</strong> ({usd(son.netVarlik / (kurlar.usd || 1))} · {gram(son.netVarlik / (kurlar.gramAltin || 1))}{' '}
-            — bugünkü kurla).
-          </p>
-        )}
-      </Kutu>
+      </Kart>
 
-      <Kutu baslik="Varlık dağılımı (TL karşılığı)">
-        <ResponsiveContainer width="100%" height={170}>
-          <BarChart data={varliklar} layout="vertical" margin={{ left: 8, right: 16, top: 4, bottom: 4 }}>
-            <CartesianGrid horizontal={false} stroke={IZGARA} />
-            <XAxis type="number" tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} />
-            <YAxis type="category" dataKey="ad" width={60} tick={ETIKET} stroke={EKSEN} />
-            <Tooltip formatter={tlFormat} cursor={{ fill: 'rgba(37,125,224,0.06)' }} />
-            <Bar dataKey="tutar" name="TL karşılığı" fill={RENK[0]} radius={[0, 4, 4, 0]} barSize={16} animationDuration={450} />
-          </BarChart>
-        </ResponsiveContainer>
-      </Kutu>
-    </div>
-  )
-}
-
-// ───────────────────────── Öneriler ─────────────────────────
-
-const SEVIYE: Record<Oneri['seviye'], { ikon: string; ad: string }> = {
-  kritik: { ikon: '!', ad: 'Kritik' },
-  uyari: { ikon: '▲', ad: 'Uyarı' },
-  bilgi: { ikon: 'i', ad: 'Fırsat' },
-  iyi: { ikon: '✓', ad: 'Olumlu' },
-}
-
-function OneriSekmesi({ h }: { h: Hesap }) {
-  return (
-    <div className="sekme-izgara">
-      <ul className="oneriler">
-        {h.oneriler.map((x, i) => (
-          <li key={i} className={`oneri ${x.seviye}`}>
-            <span className="oneri-ikon" aria-hidden>
-              {SEVIYE[x.seviye].ikon}
-            </span>
-            <div>
-              <div className="oneri-ust">
-                <span className="oneri-seviye">{SEVIYE[x.seviye].ad}</span>
-                <strong>{x.baslik}</strong>
+      <Kart baslik="Borç borç durum">
+        <ul className="kart-durum">
+          {h.kartT.map((t) => (
+            <li key={t.kart.id}>
+              <div className="ilerleme-baslik">
+                <strong>{t.kart.ad || 'Kart'}</strong>
+                <span>{tl(t.kart.borc)}</span>
               </div>
-              <p>{x.metin}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="not">
-        Öneriler girdiğiniz rakamlara göre kural tabanlı olarak üretilir; genel bilgilendirme amaçlıdır, yatırım ya da kredi tavsiyesi değildir.
-      </p>
+              <span className="soluk">
+                {Number.isFinite(t.planli.ay) ? `Bu ödemeyle ${sure(t.planli.ay)} içinde biter · ${tl(t.planli.faiz)} faiz` : 'Ödeme faizi karşılamıyor, borç bitmez!'}
+              </span>
+              {Number.isFinite(t.asgari.ay) && t.asgari.ay > t.planli.ay && (
+                <span className="soluk">Sadece asgari ödenirse {sure(t.asgari.ay)} sürer</span>
+              )}
+            </li>
+          ))}
+          {h.krediT
+            .filter((t) => t.kredi.kalanAnapara > 0)
+            .map((t) => (
+              <li key={t.kredi.id}>
+                <div className="ilerleme-baslik">
+                  <strong>{t.kredi.ad || 'Kredi'}</strong>
+                  <span>{tl(t.kredi.kalanAnapara)}</span>
+                </div>
+                <span className="soluk">
+                  {ayAdi(t.bitis)}'da biter ({sure(t.kredi.kalanAy)}) · kalan faiz {tl(t.kalanFaiz)}
+                </span>
+              </li>
+            ))}
+        </ul>
+        {eksik.length > 0 && <p className="ipucu">Hesaba katılmayanlar (bilgi eksik): {eksik.join(', ')}</p>}
+      </Kart>
     </div>
   )
 }
 
-// ───────────────────────── Geçmiş ─────────────────────────
+// ───────────────────────── ÖNERİLER ─────────────────────────
 
-function GecmisSekmesi({ s, set, h, kurlar, bildir }: Props) {
+export function OneriEkrani({ h }: Props) {
+  return (
+    <div className="ekran">
+      <OneriListesi liste={h.oneriler} />
+      <p className="ipucu">Öneriler girdiğiniz rakamlara göre otomatik hazırlanır; genel bilgi amaçlıdır, yatırım tavsiyesi değildir.</p>
+    </div>
+  )
+}
+
+// ───────────────────────── GEÇMİŞ ─────────────────────────
+
+export function GecmisEkrani({ s, set, h, kurlar, bildir }: Props) {
   const [ay, setAy] = useState(buAy())
-  const [not, setNot] = useState('')
   const kayitlar = [...s.gecmis].sort((a, b) => a.ay.localeCompare(b.ay))
 
   const kaydet = () => {
     if (!ay) return
     const mevcut = s.gecmis.find((x) => x.ay === ay)
-    if (mevcut && !mevcut.otomatik && !confirm(`${ayAdi(ay)} için kayıt zaten var. Üzerine yazılsın mı?`)) return
-    const snap: Snapshot = { ...snapshotOlustur(kurlar, h.ozet, false, ay), not: not.trim() || undefined }
+    if (mevcut && !mevcut.otomatik && !confirm(`${ayAdi(ay)} zaten kayıtlı. Üzerine yazılsın mı?`)) return
+    const snap: Snapshot = snapshotOlustur(kurlar, h.ozet, false, ay)
     set((x) => ({ ...x, gecmis: [...x.gecmis.filter((g) => g.ay !== ay), snap] }))
-    setNot('')
     bildir(`${ayAdi(ay)} kaydedildi`)
   }
 
-  const veri = kayitlar.map((k) => ({
-    ay: ayKisa(k.ay),
-    borc: Math.round(k.toplamBorc),
-    birikim: Math.round(k.birikimTL),
-    net: Math.round(k.netVarlikTL),
-  }))
+  const veri = kayitlar.map((k) => ({ ay: ayKisa(k.ay), kalan: Math.round(k.serbestNakit) }))
 
   return (
-    <div className="sekme-izgara">
-      <Kutu
-        genis baslik="Ayı kaydet"
-        aciklama="Bu ayın tablosu her açılışta otomatik kaydedilir ve siz değiştirdikçe güncellenir. 'Kaydet' ile kesinleştirdiğiniz kayıt artık otomatik değişmez."
-      >
+    <div className="ekran">
+      <Kart baslik="Ayı kaydet">
+        <p className="ipucu">İçinde bulunduğunuz ay otomatik kaydedilir. Ay bitince "Kaydet"e basarak o ayı kesinleştirin.</p>
         <div className="satir-form">
-          <label className="alan">
-            <span className="alan-etiket">Ay</span>
-            <input className="inp" type="month" value={ay} onChange={(e) => setAy(e.target.value)} />
-          </label>
-          <label className="alan genis">
-            <span className="alan-etiket">Not (isteğe bağlı)</span>
-            <input
-              className="inp"
-              type="text"
-              value={not}
-              placeholder="ör. ikramiye yattı, tatil masrafı"
-              onChange={(e) => setNot(e.target.value)}
-            />
-          </label>
+          <input className="inp" type="month" value={ay} onChange={(e) => setAy(e.target.value)} aria-label="Ay" />
           <button type="button" className="btn" onClick={kaydet}>
-            Bu değerlerle kaydet
+            Kaydet
           </button>
         </div>
-      </Kutu>
+      </Kart>
 
-      <Kutu genis baslik="Aylara göre gidişat" aciklama="Kaydedilmiş aylık görüntüler (TL)">
-        {veri.length >= 2 ? (
-          <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={veri} margin={{ left: 8, right: 16, top: 8, bottom: 0 }}>
+      <Kart baslik="Her ay elde kalan para">
+        {veri.length > 0 ? (
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={veri} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={IZGARA} />
               <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} />
-              <YAxis tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} width={64} />
-              <Tooltip formatter={tlFormat} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <ReferenceLine y={0} stroke={EKSEN} />
-              <Line type="monotone" dataKey="borc" name="Toplam borç" stroke={RENK[7]} strokeWidth={2} dot={{ r: 4 }} animationDuration={450} />
-              <Line type="monotone" dataKey="birikim" name="Birikim" stroke={RENK[0]} strokeWidth={2} dot={{ r: 4 }} animationDuration={450} />
-              <Line type="monotone" dataKey="net" name="Net varlık" stroke={RENK[2]} strokeWidth={2} dot={{ r: 4 }} animationDuration={450} />
-            </LineChart>
+              <YAxis tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} width={58} />
+              <Tooltip formatter={tlFormat} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
+              <ReferenceLine y={0} stroke="#98a2b3" />
+              <Bar dataKey="kalan" name="Elde kalan" radius={[4, 4, 4, 4]} maxBarSize={44} animationDuration={400}>
+                {veri.map((d, i) => (
+                  <Cell key={i} fill={d.kalan < 0 ? RENK.kirmizi : RENK.yesil} />
+                ))}
+              </Bar>
+            </BarChart>
           </ResponsiveContainer>
         ) : (
-          <p className="bos">
-            Grafik için en az iki aylık kayıt gerekiyor. Her ay paneli açtığınızda o ay otomatik kaydedilir; geçmiş ayları yukarıdan elle de
-            ekleyebilirsiniz.
-          </p>
+          <Bos>Henüz kayıt yok.</Bos>
         )}
-      </Kutu>
+      </Kart>
 
-      <Kutu genis baslik="Kayıtlar">
-        <div className="tablo-kaydir">
-          <table className="tablo">
-            <thead>
-              <tr>
-                <th>Ay</th>
-                <th className="sag">Gelir</th>
-                <th className="sag">Gider</th>
-                <th className="sag">Borç ödemesi</th>
-                <th className="sag">Serbest nakit</th>
-                <th className="sag">Toplam borç</th>
-                <th className="sag">Birikim</th>
-                <th className="sag">Net varlık</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {[...kayitlar].reverse().map((k) => (
-                <tr key={k.ay}>
-                  <td>
-                    {ayAdi(k.ay)}
-                    <div className="kucuk">
-                      {k.otomatik ? 'otomatik' : 'kaydedildi'} · {tarihSaat(k.tarih)}
-                      {k.not ? ` · ${k.not}` : ''}
-                    </div>
-                  </td>
-                  <td className="sag">{tl(k.gelir)}</td>
-                  <td className="sag">{tl(k.gider)}</td>
-                  <td className="sag">{tl(k.borcOdemesi)}</td>
-                  <td className={`sag${k.serbestNakit < 0 ? ' eksi' : ''}`}>{tl(k.serbestNakit)}</td>
-                  <td className="sag">{tl(k.toplamBorc)}</td>
-                  <td className="sag">{tl(k.birikimTL)}</td>
-                  <td className="sag">
-                    {tl(k.netVarlikTL)}
-                    <div className="kucuk">
-                      {usd(k.netVarlikUSD)} · {gram(k.netVarlikAltin)}
-                    </div>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="sil"
-                      aria-label={`${ayAdi(k.ay)} kaydını sil`}
-                      onClick={() => {
-                        if (confirm(`${ayAdi(k.ay)} kaydı silinsin mi?`)) set((x) => ({ ...x, gecmis: x.gecmis.filter((g) => g.ay !== k.ay) }))
-                      }}
-                    >
-                      ×
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {kayitlar.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="bos">
-                    Henüz kayıt yok.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Kutu>
+      <ul className="ay-listesi">
+        {[...kayitlar].reverse().map((k) => (
+          <li key={k.ay} className="kart ay-kart">
+            <div className="ay-ust">
+              <h3>{ayAdi(k.ay)}</h3>
+              <Rozet ton={k.serbestNakit < 0 ? 'kotu' : 'iyi'}>{k.serbestNakit < 0 ? 'Açık verdi' : 'Artıda'}</Rozet>
+            </div>
+            <dl className="ay-rakam">
+              <div>
+                <dt>Gelir</dt>
+                <dd className="yesil-yazi">{tl(k.gelir)}</dd>
+              </div>
+              <div>
+                <dt>Giderler</dt>
+                <dd>{tl(k.gider)}</dd>
+              </div>
+              <div>
+                <dt>Borç ödemeleri</dt>
+                <dd className="kirmizi-yazi">{tl(k.borcOdemesi)}</dd>
+              </div>
+              <div>
+                <dt>Elde kalan</dt>
+                <dd className={k.serbestNakit < 0 ? 'kirmizi-yazi' : 'yesil-yazi'}>
+                  <strong>{tl(k.serbestNakit)}</strong>
+                </dd>
+              </div>
+            </dl>
+            {k.toplamBorc > 0 && (
+              <p className="soluk">
+                Toplam borç {tl(k.toplamBorc)} · net varlık {tl(k.netVarlikTL)} ({usd(k.netVarlikUSD)} · {gram(k.netVarlikAltin)})
+              </p>
+            )}
+            {k.not && <p className="soluk">Not: {k.not}</p>}
+            <div className="ay-alt">
+              <span className="soluk">
+                {k.otomatik ? 'Otomatik kayıt' : 'Kaydedildi'} · {tarihSaat(k.tarih)}
+              </span>
+              <button
+                type="button"
+                className="sil"
+                onClick={() => {
+                  if (confirm(`${ayAdi(k.ay)} kaydı silinsin mi?`)) set((x) => ({ ...x, gecmis: x.gecmis.filter((g) => g.ay !== k.ay) }))
+                }}
+              >
+                Sil
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

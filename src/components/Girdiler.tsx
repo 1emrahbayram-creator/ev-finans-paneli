@@ -1,8 +1,7 @@
-import { useRef, type ReactNode } from 'react'
-import type { AppState, Gelir, Gider, Kart, Kategori, Kredi } from '../types'
-import { KATEGORILER } from '../types'
-import { tl, uid, yuzde } from '../format'
-import { kartFaizi, topla } from '../finance'
+import { useRef, useState, type ReactNode } from 'react'
+import type { AppState, Gelir, Gider, Kart, Kredi } from '../types'
+import { tl, uid } from '../format'
+import { kartOdemesi, topla } from '../finance'
 import { disaAktar, iceAktar } from '../veri'
 import { ornekVeri } from '../defaults'
 
@@ -14,146 +13,108 @@ interface Props {
   bildir: (mesaj: string) => void
 }
 
-// ───────────────────────── küçük bileşenler ─────────────────────────
+const binlik = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 })
 
-function Bolum(props: { baslik: string; ozet?: ReactNode; acik?: boolean; children: ReactNode; ipucu?: string }) {
+/** Tutar girişi: odak dışındayken "150.000" gibi gösterir, telefonda sayı klavyesi açar. */
+function Para(props: { value: number; onChange: (n: number) => void; etiket: string; sonek?: string; placeholder?: string }) {
+  const [odak, setOdak] = useState(false)
+  const [metin, setMetin] = useState('')
+  const goster = odak ? metin : props.value ? binlik.format(props.value) : ''
   return (
-    <details className="bolum" open={props.acik}>
-      <summary>
-        <span className="bolum-baslik">{props.baslik}</span>
-        {props.ozet !== undefined && <span className="bolum-ozet">{props.ozet}</span>}
-      </summary>
-      <div className="bolum-icerik">
-        {props.ipucu && <p className="ipucu">{props.ipucu}</p>}
-        {props.children}
-      </div>
-    </details>
+    <label className="alan">
+      <span className="alan-etiket">{props.etiket}</span>
+      <span className="para-kutu">
+        <input
+          className="inp para"
+          inputMode="decimal"
+          value={goster}
+          placeholder={props.placeholder ?? '0'}
+          onFocus={() => {
+            setMetin(props.value ? String(props.value).replace('.', ',') : '')
+            setOdak(true)
+          }}
+          onBlur={() => setOdak(false)}
+          onChange={(e) => {
+            const ham = e.target.value.replace(/[^\d,.]/g, '')
+            setMetin(ham)
+            const n = Number(ham.replace(/\./g, '').replace(',', '.'))
+            props.onChange(Number.isFinite(n) ? n : 0)
+          }}
+        />
+        <span className="sonek">{props.sonek ?? '₺'}</span>
+      </span>
+    </label>
   )
 }
 
-function Sayi(props: {
-  value: number
-  onChange: (n: number) => void
-  etiket: string
-  min?: number
-  max?: number
-  step?: number | 'any'
-}) {
+function Metin(props: { value: string; onChange: (v: string) => void; placeholder: string; etiket?: string }) {
   return (
     <input
-      className="inp sayi"
-      type="number"
-      inputMode="decimal"
-      aria-label={props.etiket}
-      title={props.etiket}
-      min={props.min ?? 0}
-      max={props.max}
-      step={props.step ?? 'any'}
-      value={Number.isFinite(props.value) && props.value !== 0 ? props.value : ''}
-      placeholder="0"
-      onChange={(e) => {
-        const n = e.target.value === '' ? 0 : Number(e.target.value)
-        props.onChange(Number.isFinite(n) ? n : 0)
-      }}
-    />
-  )
-}
-
-function Metin(props: { value: string; onChange: (v: string) => void; etiket: string; placeholder?: string }) {
-  return (
-    <input
-      className="inp metin"
+      className="inp ad"
       type="text"
-      aria-label={props.etiket}
+      aria-label={props.etiket ?? props.placeholder}
       value={props.value}
-      placeholder={props.placeholder ?? props.etiket}
+      placeholder={props.placeholder}
       onChange={(e) => props.onChange(e.target.value)}
     />
   )
 }
 
-function Gun(props: { value: number; onChange: (n: number) => void; etiket: string }) {
+function Gun(props: { value: number; onChange: (n: number) => void; etiket?: string }) {
   return (
-    <Sayi
-      value={props.value}
-      onChange={(n) => props.onChange(Math.min(31, Math.max(0, Math.round(n))))}
-      etiket={props.etiket}
-      min={1}
-      max={31}
-      step={1}
-    />
-  )
-}
-
-function SilButon({ onClick, ad }: { onClick: () => void; ad: string }) {
-  return (
-    <button type="button" className="sil" onClick={onClick} aria-label={`${ad || 'Satırı'} sil`} title="Sil">
-      ×
-    </button>
-  )
-}
-
-function Alan({ etiket, children }: { etiket: string; children: ReactNode }) {
-  return (
-    <label className="alan">
-      <span className="alan-etiket">{etiket}</span>
-      {children}
+    <label className="alan gun-alan">
+      <span className="alan-etiket">{props.etiket ?? 'Son ödeme günü'}</span>
+      <select className="inp" value={props.value || 0} onChange={(e) => props.onChange(Number(e.target.value))}>
+        <option value={0}>Bilmiyorum</option>
+        {Array.from({ length: 31 }, (_, i) => (
+          <option key={i + 1} value={i + 1}>
+            Ayın {i + 1}. günü
+          </option>
+        ))}
+      </select>
     </label>
   )
 }
 
-function guncelleListe<T extends { id: string }>(liste: T[], id: string, patch: Partial<T>): T[] {
+function Sil({ onClick, ad }: { onClick: () => void; ad: string }) {
+  return (
+    <button type="button" className="sil" onClick={onClick} aria-label={`${ad || 'Satırı'} sil`} title="Sil">
+      Sil
+    </button>
+  )
+}
+
+function Bolum(props: { baslik: string; toplam?: string; aciklama?: string; children: ReactNode; ton?: 'yesil' | 'kirmizi' | 'mavi' }) {
+  return (
+    <section className={`bolum ton-${props.ton ?? 'mavi'}`}>
+      <header className="bolum-ust">
+        <h3>{props.baslik}</h3>
+        {props.toplam && <span className="bolum-toplam">{props.toplam}</span>}
+      </header>
+      {props.aciklama && <p className="ipucu">{props.aciklama}</p>}
+      {props.children}
+    </section>
+  )
+}
+
+function guncelle<T extends { id: string }>(liste: T[], id: string, patch: Partial<T>): T[] {
   return liste.map((x) => (x.id === id ? { ...x, ...patch } : x))
 }
 
-// ───────────────────────── ana bileşen ─────────────────────────
-
 export default function Girdiler({ s, set, bildir }: Props) {
   const dosyaRef = useRef<HTMLInputElement>(null)
-
-  const gelirDegis = (id: string, p: Partial<Gelir>) => set((x) => ({ ...x, gelirler: guncelleListe(x.gelirler, id, p) }))
-  const giderDegis = (id: string, p: Partial<Gider>) => set((x) => ({ ...x, giderler: guncelleListe(x.giderler, id, p) }))
-  const kartDegis = (id: string, p: Partial<Kart>) => set((x) => ({ ...x, kartlar: guncelleListe(x.kartlar, id, p) }))
-  const krediDegis = (id: string, p: Partial<Kredi>) => set((x) => ({ ...x, krediler: guncelleListe(x.krediler, id, p) }))
-  const birikimDegis = (p: Partial<AppState['birikim']>) => set((x) => ({ ...x, birikim: { ...x.birikim, ...p } }))
-  const ayarDegis = (p: Partial<AppState['ayarlar']>) => set((x) => ({ ...x, ayarlar: { ...x.ayarlar, ...p } }))
-
-  const sabit = s.giderler.filter((g) => !g.degisken)
-  const degisken = s.giderler.filter((g) => g.degisken)
-
-  const giderSatiri = (g: Gider) => (
-    <div className="satir gider-satir" key={g.id}>
-      <Metin value={g.ad} onChange={(v) => giderDegis(g.id, { ad: v })} etiket="Gider adı" />
-      <select
-        className="inp"
-        aria-label="Kategori"
-        value={g.kategori}
-        onChange={(e) => giderDegis(g.id, { kategori: e.target.value as Kategori })}
-      >
-        {KATEGORILER.map((k) => (
-          <option key={k}>{k}</option>
-        ))}
-      </select>
-      <Sayi value={g.tutar} onChange={(n) => giderDegis(g.id, { tutar: n })} etiket="Tutar (₺)" />
-      <Gun value={g.gun} onChange={(n) => giderDegis(g.id, { gun: n })} etiket="Ödeme günü" />
-      <SilButon ad={g.ad} onClick={() => set((x) => ({ ...x, giderler: x.giderler.filter((y) => y.id !== g.id) }))} />
-    </div>
-  )
-
-  const giderEkle = (degiskenMi: boolean) =>
-    set((x) => ({
-      ...x,
-      giderler: [
-        ...x.giderler,
-        { id: uid(), ad: '', tutar: 0, gun: 1, kategori: degiskenMi ? 'Mutfak' : 'Fatura', degisken: degiskenMi },
-      ],
-    }))
+  const gelir = (id: string, p: Partial<Gelir>) => set((x) => ({ ...x, gelirler: guncelle(x.gelirler, id, p) }))
+  const gider = (id: string, p: Partial<Gider>) => set((x) => ({ ...x, giderler: guncelle(x.giderler, id, p) }))
+  const kart = (id: string, p: Partial<Kart>) => set((x) => ({ ...x, kartlar: guncelle(x.kartlar, id, p) }))
+  const kredi = (id: string, p: Partial<Kredi>) => set((x) => ({ ...x, krediler: guncelle(x.krediler, id, p) }))
+  const birikim = (p: Partial<AppState['birikim']>) => set((x) => ({ ...x, birikim: { ...x.birikim, ...p } }))
+  const ayar = (p: Partial<AppState['ayarlar']>) => set((x) => ({ ...x, ayarlar: { ...x.ayarlar, ...p } }))
 
   const ice = async (f: File | undefined) => {
     if (!f) return
     try {
       const yeni = await iceAktar(f)
-      if (!confirm('Yedek yüklenecek ve mevcut verilerin yerini alacak. Devam edilsin mi?')) return
+      if (!confirm('Yedek yüklenecek ve şu anki bilgilerin yerini alacak. Devam edilsin mi?')) return
       set(() => yeni)
       bildir('Yedek yüklendi')
     } catch (e) {
@@ -165,262 +126,179 @@ export default function Girdiler({ s, set, bildir }: Props) {
 
   return (
     <div className="girdiler">
-      <Bolum baslik="Gelirler" ozet={tl(topla(s.gelirler.map((g) => g.tutar)))} acik>
-        <div className="satir baslik-satir gelir-satir" aria-hidden>
-          <span>Ad</span>
-          <span>Tutar (₺)</span>
-          <span>Gün</span>
-          <span />
-        </div>
+      <p className="sayfa-aciklama">
+        Rakamları buraya girin, <strong>Özet</strong> ekranı anında güncellenir. Bilmediğiniz alanları boş bırakabilirsiniz.
+      </p>
+
+      <Bolum baslik="💰 Gelirler" toplam={tl(topla(s.gelirler.map((g) => g.tutar)))} ton="yesil">
         {s.gelirler.map((g) => (
-          <div className="satir gelir-satir" key={g.id}>
-            <Metin value={g.ad} onChange={(v) => gelirDegis(g.id, { ad: v })} etiket="Gelir adı" />
-            <Sayi value={g.tutar} onChange={(n) => gelirDegis(g.id, { tutar: n })} etiket="Tutar (₺)" />
-            <Gun value={g.gun} onChange={(n) => gelirDegis(g.id, { gun: n })} etiket="Yatış günü" />
-            <SilButon ad={g.ad} onClick={() => set((x) => ({ ...x, gelirler: x.gelirler.filter((y) => y.id !== g.id) }))} />
+          <div className="kalem" key={g.id}>
+            <div className="kalem-ust">
+              <Metin value={g.ad} onChange={(v) => gelir(g.id, { ad: v })} placeholder="Ör. Emrah maaş" etiket="Gelir adı" />
+              <Sil ad={g.ad} onClick={() => set((x) => ({ ...x, gelirler: x.gelirler.filter((y) => y.id !== g.id) }))} />
+            </div>
+            <Para value={g.tutar} onChange={(n) => gelir(g.id, { tutar: n })} etiket="Aylık tutar" />
           </div>
         ))}
-        <button
-          type="button"
-          className="ekle"
-          onClick={() => set((x) => ({ ...x, gelirler: [...x.gelirler, { id: uid(), ad: '', tutar: 0, gun: 1 }] }))}
-        >
+        <button type="button" className="ekle" onClick={() => set((x) => ({ ...x, gelirler: [...x.gelirler, { id: uid(), ad: '', tutar: 0, gun: 0 }] }))}>
           + Gelir ekle
         </button>
       </Bolum>
 
       <Bolum
-        baslik="Sabit giderler"
-        ozet={tl(topla(sabit.map((g) => g.tutar)))}
-        acik
-        ipucu="Fatura, kira, aidat, telefon gibi her ay ödenen kalemler. Gün = ayın kaçında ödendiği."
+        baslik="🧾 Giderler"
+        toplam={tl(topla(s.giderler.map((g) => g.tutar)))}
+        aciklama="Kira, faturalar, telefon, market… Son ödeme gününü seçerseniz geciken ödemeyi kırmızıyla uyarırım; bilmiyorsanız boş bırakın."
       >
-        <div className="satir baslik-satir gider-satir" aria-hidden>
-          <span>Ad</span>
-          <span>Kategori</span>
-          <span>Tutar (₺)</span>
-          <span>Gün</span>
-          <span />
-        </div>
-        {sabit.map(giderSatiri)}
-        <button type="button" className="ekle" onClick={() => giderEkle(false)}>
-          + Sabit gider ekle
-        </button>
-      </Bolum>
-
-      <Bolum
-        baslik="Değişken giderler (tahmini)"
-        ozet={tl(topla(degisken.map((g) => g.tutar)))}
-        ipucu="Market, yakıt, giyim gibi her ay değişen harcamaların aylık ortalaması."
-      >
-        <div className="satir baslik-satir gider-satir" aria-hidden>
-          <span>Ad</span>
-          <span>Kategori</span>
-          <span>Aylık (₺)</span>
-          <span>Gün</span>
-          <span />
-        </div>
-        {degisken.map(giderSatiri)}
-        <button type="button" className="ekle" onClick={() => giderEkle(true)}>
-          + Değişken gider ekle
-        </button>
-      </Bolum>
-
-      <Bolum
-        baslik="Kredi kartları"
-        ozet={`${tl(topla(s.kartlar.map((k) => k.borc)))} borç`}
-        acik
-        ipucu="Faiz: bankanın aylık akdi faiz oranı (%). Planlı ödeme: her ay gerçekten ödemeyi düşündüğünüz tutar. Güncel borç 0 ise asgari/planlı ödeme yine bütçeye yazılır; kart kapandıysa ödemeyi de 0 yapın."
-      >
-        {s.kartlar.map((k) => {
-          const kullanim = k.limit > 0 ? (k.borc / k.limit) * 100 : 0
-          return (
-            <div className="kart-kutu" key={k.id}>
-              <div className="kart-ust">
-                <Metin value={k.ad} onChange={(v) => kartDegis(k.id, { ad: v })} etiket="Kart / banka adı" />
-                <SilButon ad={k.ad} onClick={() => set((x) => ({ ...x, kartlar: x.kartlar.filter((y) => y.id !== k.id) }))} />
-              </div>
-              <div className="izgara">
-                <Alan etiket="Limit (₺)">
-                  <Sayi value={k.limit} onChange={(n) => kartDegis(k.id, { limit: n })} etiket="Limit" />
-                </Alan>
-                <Alan etiket="Güncel borç (₺)">
-                  <Sayi value={k.borc} onChange={(n) => kartDegis(k.id, { borc: n })} etiket="Güncel borç" />
-                </Alan>
-                <Alan etiket="Asgari ödeme (₺)">
-                  <Sayi value={k.asgari} onChange={(n) => kartDegis(k.id, { asgari: n })} etiket="Asgari ödeme" />
-                </Alan>
-                <Alan etiket="Planlı aylık ödeme (₺)">
-                  <Sayi value={k.planliOdeme} onChange={(n) => kartDegis(k.id, { planliOdeme: n })} etiket="Planlı aylık ödeme" />
-                </Alan>
-                <Alan etiket="Aylık faiz (%)">
-                  <Sayi value={k.faizAylik} onChange={(n) => kartDegis(k.id, { faizAylik: n })} etiket="Aylık faiz %" step={0.01} />
-                </Alan>
-                <Alan etiket="Son ödeme günü">
-                  <Gun value={k.sonOdemeGunu} onChange={(n) => kartDegis(k.id, { sonOdemeGunu: n })} etiket="Son ödeme günü" />
-                </Alan>
-              </div>
-              <div className="kart-alt">
-                <div className="cubuk" title={`Limit kullanımı ${yuzde(kullanim)}`}>
-                  <div className={`cubuk-dolu${kullanim >= 80 ? ' yuksek' : ''}`} style={{ width: `${Math.min(100, kullanim)}%` }} />
-                </div>
-                <span>Kullanım {yuzde(kullanim)}</span>
-                <span>Bu ay faiz ≈ {tl(k.borc * kartFaizi(k, s.ayarlar))}</span>
-              </div>
+        {s.giderler.map((g) => (
+          <div className="kalem" key={g.id}>
+            <div className="kalem-ust">
+              <Metin value={g.ad} onChange={(v) => gider(g.id, { ad: v })} placeholder="Ör. Elektrik faturası" etiket="Gider adı" />
+              <Sil ad={g.ad} onClick={() => set((x) => ({ ...x, giderler: x.giderler.filter((y) => y.id !== g.id) }))} />
             </div>
-          )
-        })}
+            <div className="iki-sutun">
+              <Para value={g.tutar} onChange={(n) => gider(g.id, { tutar: n })} etiket="Aylık tutar" />
+              <Gun value={g.gun} onChange={(n) => gider(g.id, { gun: n })} />
+            </div>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="ekle"
+          onClick={() => set((x) => ({ ...x, giderler: [...x.giderler, { id: uid(), ad: '', tutar: 0, gun: 0, kategori: 'Diğer', degisken: false }] }))}
+        >
+          + Gider ekle
+        </button>
+      </Bolum>
+
+      <Bolum
+        baslik="💳 Kredi kartları"
+        toplam={`${tl(topla(s.kartlar.map(kartOdemesi)))} / ay`}
+        ton="kirmizi"
+        aciklama="Güncel borcu girerseniz kartın ne zaman biteceğini hesaplarım. 'Ödeyeceğim tutar' boşsa asgari ödeme esas alınır."
+      >
+        {s.kartlar.map((k) => (
+          <div className="kalem" key={k.id}>
+            <div className="kalem-ust">
+              <Metin value={k.ad} onChange={(v) => kart(k.id, { ad: v })} placeholder="Ör. Yapıkredi" etiket="Kart adı" />
+              <Sil ad={k.ad} onClick={() => set((x) => ({ ...x, kartlar: x.kartlar.filter((y) => y.id !== k.id) }))} />
+            </div>
+            <div className="uc-sutun">
+              <Para value={k.borc} onChange={(n) => kart(k.id, { borc: n })} etiket="Güncel borç" placeholder="Bilmiyorum" />
+              <Para value={k.asgari} onChange={(n) => kart(k.id, { asgari: n })} etiket="Bu ay asgari" />
+              <Para value={k.planliOdeme} onChange={(n) => kart(k.id, { planliOdeme: n })} etiket="Ödeyeceğim tutar" placeholder="= asgari" />
+            </div>
+            <details className="detay">
+              <summary>Ek bilgiler (isteğe bağlı)</summary>
+              <div className="uc-sutun">
+                <Para value={k.limit} onChange={(n) => kart(k.id, { limit: n })} etiket="Kart limiti" />
+                <Para value={k.faizAylik} onChange={(n) => kart(k.id, { faizAylik: n })} etiket="Aylık faiz" sonek="%" placeholder="ör. 3,75" />
+                <Gun value={k.sonOdemeGunu} onChange={(n) => kart(k.id, { sonOdemeGunu: n })} />
+              </div>
+            </details>
+          </div>
+        ))}
         <button
           type="button"
           className="ekle"
           onClick={() =>
-            set((x) => ({
-              ...x,
-              kartlar: [
-                ...x.kartlar,
-                { id: uid(), ad: '', limit: 0, borc: 0, asgari: 0, sonOdemeGunu: 1, faizAylik: 3.75, planliOdeme: 0 },
-              ],
-            }))
+            set((x) => ({ ...x, kartlar: [...x.kartlar, { id: uid(), ad: '', limit: 0, borc: 0, asgari: 0, sonOdemeGunu: 0, faizAylik: 0, planliOdeme: 0 }] }))
           }
         >
           + Kart ekle
         </button>
       </Bolum>
 
-      <Bolum
-        baslik="Krediler / diğer borçlar"
-        ozet={`${tl(topla(s.krediler.map((k) => k.kalanAnapara)))} kalan`}
-        ipucu="İhtiyaç, taşıt, konut kredisi ya da elden borçlar. Faizsiz borçlar için faizi 0 girin."
-      >
+      <Bolum baslik="🏦 Krediler" toplam={`${tl(topla(s.krediler.map((k) => k.taksit)))} / ay`} ton="kirmizi" aciklama="Kalan taksit sayısını girerseniz kredinin biteceği ayı gösteririm.">
         {s.krediler.map((k) => (
-          <div className="kart-kutu" key={k.id}>
-            <div className="kart-ust">
-              <Metin value={k.ad} onChange={(v) => krediDegis(k.id, { ad: v })} etiket="Kredi adı" />
-              <SilButon ad={k.ad} onClick={() => set((x) => ({ ...x, krediler: x.krediler.filter((y) => y.id !== k.id) }))} />
+          <div className="kalem" key={k.id}>
+            <div className="kalem-ust">
+              <Metin value={k.ad} onChange={(v) => kredi(k.id, { ad: v })} placeholder="Ör. İhtiyaç kredisi" etiket="Kredi adı" />
+              <Sil ad={k.ad} onClick={() => set((x) => ({ ...x, krediler: x.krediler.filter((y) => y.id !== k.id) }))} />
             </div>
-            <div className="izgara">
-              <Alan etiket="Kalan anapara (₺)">
-                <Sayi value={k.kalanAnapara} onChange={(n) => krediDegis(k.id, { kalanAnapara: n })} etiket="Kalan anapara" />
-              </Alan>
-              <Alan etiket="Aylık taksit (₺)">
-                <Sayi value={k.taksit} onChange={(n) => krediDegis(k.id, { taksit: n })} etiket="Aylık taksit" />
-              </Alan>
-              <Alan etiket="Kalan taksit sayısı">
-                <Sayi value={k.kalanAy} onChange={(n) => krediDegis(k.id, { kalanAy: Math.round(n) })} etiket="Kalan ay" step={1} />
-              </Alan>
-              <Alan etiket="Aylık faiz (%)">
-                <Sayi value={k.faizAylik} onChange={(n) => krediDegis(k.id, { faizAylik: n })} etiket="Aylık faiz %" step={0.01} />
-              </Alan>
-              <Alan etiket="Ödeme günü">
-                <Gun value={k.odemeGunu} onChange={(n) => krediDegis(k.id, { odemeGunu: n })} etiket="Ödeme günü" />
-              </Alan>
+            <div className="uc-sutun">
+              <Para value={k.taksit} onChange={(n) => kredi(k.id, { taksit: n })} etiket="Aylık taksit" />
+              <Para value={k.kalanAy} onChange={(n) => kredi(k.id, { kalanAy: Math.round(n) })} etiket="Kalan taksit" sonek="ay" placeholder="Bilmiyorum" />
+              <Para value={k.kalanAnapara} onChange={(n) => kredi(k.id, { kalanAnapara: n })} etiket="Kalan borç" placeholder="Bilmiyorum" />
             </div>
+            <details className="detay">
+              <summary>Ek bilgiler (isteğe bağlı)</summary>
+              <div className="iki-sutun">
+                <Para value={k.faizAylik} onChange={(n) => kredi(k.id, { faizAylik: n })} etiket="Aylık faiz" sonek="%" />
+                <Gun value={k.odemeGunu} onChange={(n) => kredi(k.id, { odemeGunu: n })} etiket="Taksit günü" />
+              </div>
+            </details>
           </div>
         ))}
         <button
           type="button"
           className="ekle"
-          onClick={() =>
-            set((x) => ({
-              ...x,
-              krediler: [...x.krediler, { id: uid(), ad: '', kalanAnapara: 0, taksit: 0, kalanAy: 12, faizAylik: 0, odemeGunu: 1 }],
-            }))
-          }
+          onClick={() => set((x) => ({ ...x, krediler: [...x.krediler, { id: uid(), ad: '', kalanAnapara: 0, taksit: 0, kalanAy: 0, faizAylik: 0, odemeGunu: 0 }] }))}
         >
-          + Kredi / borç ekle
+          + Kredi ekle
         </button>
       </Bolum>
 
-      <Bolum baslik="Birikim ve hedef" ozet={s.birikim.hedefAd || undefined} acik>
-        <div className="izgara">
-          <Alan etiket="TL birikim (₺)">
-            <Sayi value={s.birikim.tl} onChange={(n) => birikimDegis({ tl: n })} etiket="TL birikim" />
-          </Alan>
-          <Alan etiket="Dolar ($)">
-            <Sayi value={s.birikim.usd} onChange={(n) => birikimDegis({ usd: n })} etiket="Dolar" />
-          </Alan>
-          <Alan etiket="Euro (€)">
-            <Sayi value={s.birikim.eur} onChange={(n) => birikimDegis({ eur: n })} etiket="Euro" />
-          </Alan>
-          <Alan etiket="Altın (gram)">
-            <Sayi value={s.birikim.altinGram} onChange={(n) => birikimDegis({ altinGram: n })} etiket="Altın gram" />
-          </Alan>
-          <Alan etiket="Aylık birikim katkısı (₺)">
-            <Sayi value={s.birikim.aylikKatki} onChange={(n) => birikimDegis({ aylikKatki: n })} etiket="Aylık katkı" />
-          </Alan>
-          <Alan etiket="TL getiri (yıllık %)">
-            <Sayi value={s.birikim.getiriYillik} onChange={(n) => birikimDegis({ getiriYillik: n })} etiket="Yıllık getiri %" step={0.5} />
-          </Alan>
-          <Alan etiket="Hedef adı">
-            <Metin value={s.birikim.hedefAd} onChange={(v) => birikimDegis({ hedefAd: v })} etiket="Hedef adı" />
-          </Alan>
-          <Alan etiket="Hedef tutar (₺)">
-            <Sayi value={s.birikim.hedefTutar} onChange={(n) => birikimDegis({ hedefTutar: n })} etiket="Hedef tutar" />
-          </Alan>
-          <Alan etiket="Hedef tarih">
-            <input
-              className="inp"
-              type="month"
-              aria-label="Hedef tarih"
-              value={s.birikim.hedefTarih}
-              onChange={(e) => birikimDegis({ hedefTarih: e.target.value })}
-            />
-          </Alan>
+      <Bolum baslik="🐷 Birikim ve hedef" ton="yesil">
+        <div className="iki-sutun">
+          <Para value={s.birikim.tl} onChange={(n) => birikim({ tl: n })} etiket="TL birikim" />
+          <Para value={s.birikim.altinGram} onChange={(n) => birikim({ altinGram: n })} etiket="Altın" sonek="gr" />
+          <Para value={s.birikim.usd} onChange={(n) => birikim({ usd: n })} etiket="Dolar" sonek="$" />
+          <Para value={s.birikim.eur} onChange={(n) => birikim({ eur: n })} etiket="Euro" sonek="€" />
+          <Para value={s.birikim.aylikKatki} onChange={(n) => birikim({ aylikKatki: n })} etiket="Her ay biriktireceğim" />
+          <Para value={s.birikim.hedefTutar} onChange={(n) => birikim({ hedefTutar: n })} etiket="Hedef tutar" />
+        </div>
+        <div className="iki-sutun">
+          <label className="alan">
+            <span className="alan-etiket">Hedefin adı</span>
+            <Metin value={s.birikim.hedefAd} onChange={(v) => birikim({ hedefAd: v })} placeholder="Ör. Acil durum parası" />
+          </label>
+          <label className="alan">
+            <span className="alan-etiket">Hedef tarih</span>
+            <input className="inp" type="month" value={s.birikim.hedefTarih} onChange={(e) => birikim({ hedefTarih: e.target.value })} />
+          </label>
         </div>
       </Bolum>
 
-      <Bolum baslik="Hesaplama ayarları">
-        <div className="izgara">
-          <Alan etiket="Stratejide ekstra borç ödemesi (₺/ay)">
-            <Sayi value={s.ayarlar.ekstraBorcOdeme} onChange={(n) => ayarDegis({ ekstraBorcOdeme: n })} etiket="Ekstra borç ödemesi" />
-          </Alan>
-          <Alan etiket="Acil durum fonu hedefi (ay)">
-            <Sayi value={s.ayarlar.acilFonAy} onChange={(n) => ayarDegis({ acilFonAy: Math.round(n) })} etiket="Acil fon ay" step={1} />
-          </Alan>
+      <details className="bolum ayarlar">
+        <summary>
+          <h3>⚙️ Hesaplama ayarları</h3>
+        </summary>
+        <div className="iki-sutun">
+          <Para value={s.birikim.getiriYillik} onChange={(n) => birikim({ getiriYillik: n })} etiket="Birikimin yıllık getirisi" sonek="%" />
+          <Para value={s.ayarlar.acilFonAy} onChange={(n) => ayar({ acilFonAy: Math.round(n) })} etiket="Acil durum parası hedefi" sonek="ay" />
         </div>
         <label className="onay">
-          <input type="checkbox" checked={s.ayarlar.vergiDahil} onChange={(e) => ayarDegis({ vergiDahil: e.target.checked })} />
-          Kart faizine KKDF + BSMV ekle (faiz × 1,30)
+          <input type="checkbox" checked={s.ayarlar.vergiDahil} onChange={(e) => ayar({ vergiDahil: e.target.checked })} />
+          Kart faizine vergileri (KKDF + BSMV) ekle
         </label>
         <label className="onay">
-          <input
-            type="checkbox"
-            checked={s.ayarlar.borcBitinceBirikime}
-            onChange={(e) => ayarDegis({ borcBitinceBirikime: e.target.checked })}
-          />
-          Biten ya da azalan borç ödemelerinden boşalan para birikime aktarılsın (projeksiyonda)
+          <input type="checkbox" checked={s.ayarlar.borcBitinceBirikime} onChange={(e) => ayar({ borcBitinceBirikime: e.target.checked })} />
+          Biten borcun parası birikime aktarılsın
         </label>
-      </Bolum>
+      </details>
 
-      <Bolum
-        baslik="Veri ve yedekleme"
-        ipucu="Veriler yalnızca bu tarayıcıda (localStorage) saklanır, hiçbir sunucuya gönderilmez. Başka cihaza taşımak ya da yedeklemek için JSON dosyası indirin."
-      >
+      <section className="bolum">
+        <header className="bolum-ust">
+          <h3>💾 Yedek</h3>
+        </header>
+        <p className="ipucu">
+          Bilgileriniz sadece bu cihazdaki tarayıcıda durur, internete gönderilmez. Telefona ya da başka cihaza taşımak için yedeği indirip orada
+          yükleyin.
+        </p>
         <div className="buton-grup">
           <button type="button" className="btn" onClick={() => disaAktar(s)}>
-            Yedeği indir (JSON)
+            Yedeği indir
           </button>
-          <button type="button" className="btn" onClick={() => dosyaRef.current?.click()}>
+          <button type="button" className="btn ikincil" onClick={() => dosyaRef.current?.click()}>
             Yedekten yükle
           </button>
           <input ref={dosyaRef} type="file" accept="application/json,.json" hidden onChange={(e) => ice(e.target.files?.[0])} />
           <button
             type="button"
-            className="btn ikincil"
-            onClick={() => {
-              if (confirm('Örnek veriler yüklenecek; mevcut girdiler ve geçmiş silinecek. Emin misiniz?')) {
-                set(() => ornekVeri())
-                bildir('Örnek veriler yüklendi')
-              }
-            }}
-          >
-            Örnek verileri yükle
-          </button>
-          <button
-            type="button"
             className="btn tehlike"
             onClick={() => {
-              if (confirm('Tüm girdiler ve geçmiş kayıtlar silinecek. Önce yedek almanız önerilir. Devam edilsin mi?')) {
+              if (confirm('Tüm bilgiler ve geçmiş silinecek. Önce yedek almanız önerilir. Devam edilsin mi?')) {
                 const bos = ornekVeri()
                 set(() => ({
                   ...bos,
@@ -430,14 +308,14 @@ export default function Girdiler({ s, set, bildir }: Props) {
                   krediler: [],
                   birikim: { ...bos.birikim, tl: 0, usd: 0, eur: 0, altinGram: 0, aylikKatki: 0, hedefTutar: 0, hedefAd: '' },
                 }))
-                bildir('Tüm veriler temizlendi')
+                bildir('Tüm bilgiler silindi')
               }
             }}
           >
-            Her şeyi sıfırla
+            Her şeyi sil
           </button>
         </div>
-      </Bolum>
+      </section>
     </div>
   )
 }

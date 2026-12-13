@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Kurlar } from '../types'
-import { tarihSaat, tl2 } from '../format'
+import { tarihSaat, tl, tl2 } from '../format'
 
 interface Props {
   kurlar: Kurlar
@@ -27,38 +27,42 @@ export default function KurPaneli({ kurlar, durum, manuelMi, yenile, manuelAyarl
         ? `Canlı kur alınamadı · ${kurlar.kaynak}`
         : `${kurlar.kaynak} · ${tarihSaat(kurlar.guncelleme)}`
 
+  const [acik, setAcik] = useState(false)
+
   return (
     <div className="kur-panel">
-      <div className="kurlar" aria-live="polite">
-        <div className="kur">
-          <span className="kur-ad">USD/TRY</span>
+      <button type="button" className="kurlar" onClick={() => setAcik((x) => !x)} aria-expanded={acik} aria-label="Döviz ve altın kurları">
+        <span className="kur">
+          <span className="kur-ad">$</span>
           <span className="kur-deger">{tl2(kurlar.usd)}</span>
-        </div>
-        <div className="kur">
-          <span className="kur-ad">EUR/TRY</span>
-          <span className="kur-deger">{tl2(kurlar.eur)}</span>
-        </div>
-        <div className="kur">
-          <span className="kur-ad">Gram altın</span>
-          <span className="kur-deger">{tl2(kurlar.gramAltin)}</span>
-        </div>
-      </div>
-      <div className="kur-alt">
-        <span className={`kur-bilgi${durum === 'hata' && !manuelMi ? ' hata' : ''}`} title={bilgi}>
-          {bilgi}
         </span>
-        <button type="button" className="link" onClick={yenile} disabled={durum === 'yukleniyor'}>
-          Yenile
-        </button>
-        <button type="button" className="link" onClick={ac}>
-          Elle gir
-        </button>
-        {manuelMi && (
-          <button type="button" className="link" onClick={() => manuelAyarla(null)}>
-            Canlı kura dön
-          </button>
-        )}
-      </div>
+        <span className="kur">
+          <span className="kur-ad">€</span>
+          <span className="kur-deger">{tl2(kurlar.eur)}</span>
+        </span>
+        <span className="kur">
+          <span className="kur-ad">Altın</span>
+          <span className="kur-deger">{tl(kurlar.gramAltin)}</span>
+        </span>
+      </button>
+      {acik && !duzenle && (
+        <div className="kur-alt">
+          <span className={`kur-bilgi${durum === 'hata' && !manuelMi ? ' hata' : ''}`}>{bilgi}</span>
+          <div className="buton-grup">
+            <button type="button" className="btn ikincil kucuk" onClick={yenile} disabled={durum === 'yukleniyor'}>
+              Yenile
+            </button>
+            <button type="button" className="btn ikincil kucuk" onClick={ac}>
+              Elle gir
+            </button>
+            {manuelMi && (
+              <button type="button" className="btn ikincil kucuk" onClick={() => manuelAyarla(null)}>
+                Canlı kura dön
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {duzenle && (
         <form

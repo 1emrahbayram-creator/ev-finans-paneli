@@ -602,7 +602,7 @@ export function oneriler(
     ekle(
       'bilgi',
       'Borç tahmini için bilgi eksik',
-      `${eksik.join(', ')} için güncel borç / kalan anapara ve kalan taksit girilmemiş. Ödemeler bütçeye yazıldı, ancak "ne zaman biter" ve faiz hesapları için soldan güncel borç, aylık faiz ve (kredide) kalan taksit sayısını girin.`,
+      `${eksik.join(', ')} için güncel borç / kalan anapara ve kalan taksit girilmemiş. Ödemeler bütçeye yazıldı, ancak "ne zaman biter" ve faiz hesapları için Bilgilerim sekmesinden güncel borç, aylık faiz ve (kredide) kalan taksit sayısını girin.`,
     )
   }
 

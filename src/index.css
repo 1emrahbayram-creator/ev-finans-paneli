@@ -1025,3 +1025,72 @@ details.ayarlar > summary h3::after {
     font-size: 3rem;
   }
 }
+
+/* ───────── yıllık ekran ───────── */
+.yil-secici {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+}
+.yil {
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: 1.5px solid var(--cizgi);
+  background: #fff;
+  font-weight: 750;
+  font-size: 1.05rem;
+  color: var(--yazi-2);
+}
+.yil.aktif {
+  background: var(--lacivert);
+  border-color: var(--lacivert);
+  color: #fff;
+}
+.sari-yazi {
+  color: var(--sari);
+}
+.cubuk-dolu.birikim {
+  background: var(--sari-bar);
+}
+.kalem-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.kalem-liste li {
+  display: grid;
+  grid-template-columns: 4.6em 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.93rem;
+}
+.kalem-liste .rozet {
+  text-align: center;
+  font-size: 0.72rem;
+}
+.kalem-ad {
+  display: grid;
+  min-width: 0;
+}
+.kalem-ad small {
+  color: var(--soluk);
+  font-size: 0.8rem;
+}
+.ay-bos {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border: 1.5px dashed var(--cizgi);
+  border-radius: 14px;
+  font-weight: 650;
+  color: var(--yazi-2);
+}
+@media (min-width: 1000px) {
+  .ekran > .yil-secici,
+  .ekran > .genis-kart {
+    grid-column: 1 / -1;
+  }
+}

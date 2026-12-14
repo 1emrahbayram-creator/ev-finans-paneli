@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AppState, Kurlar, Snapshot } from './types'
-import { birikimProjeksiyonu, borcSimulasyonu, buAyOdemeleri, kartTahminleri, krediTahminleri, oneriler, ozetHesapla, snapshotOlustur } from './finance'
+import { aylikKalemler, birikimProjeksiyonu, borcSimulasyonu, buAyOdemeleri, kartTahminleri, krediTahminleri, oneriler, ozetHesapla, snapshotOlustur } from './finance'
 import { buAy } from './format'
 import { YAKLASIK_KUR, kaydet, kurlariGetir, kurlariSakla, sonKurlar, yukle } from './veri'
 import Girdiler from './components/Girdiler'
-import { BorcEkrani, GecmisEkrani, OneriEkrani, OzetEkrani, type Hesap, type Sekme } from './components/Raporlar'
+import { BorcEkrani, OneriEkrani, OzetEkrani, YillikEkrani, type Hesap, type Sekme } from './components/Raporlar'
 import KurPaneli from './components/KurPaneli'
 
 const KUR_YENILEME_MS = 10 * 60 * 1000
 
 function ayniSnapshot(a: Snapshot, b: Snapshot) {
   const alanlar: (keyof Snapshot)[] = ['gelir', 'gider', 'borcOdemesi', 'toplamBorc', 'birikimTL', 'netVarlikTL']
-  return alanlar.every((k) => Math.round(a[k] as number) === Math.round(b[k] as number))
+  return alanlar.every((k) => Math.round(a[k] as number) === Math.round(b[k] as number)) && JSON.stringify(a.kalemler ?? []) === JSON.stringify(b.kalemler ?? [])
 }
 
 const SEKMELER: { id: Sekme; ad: string; ikon: string }[] = [
@@ -19,11 +19,12 @@ const SEKMELER: { id: Sekme; ad: string; ikon: string }[] = [
   { id: 'bilgi', ad: 'Bilgilerim', ikon: '✏️' },
   { id: 'borc', ad: 'Borç planı', ikon: '📉' },
   { id: 'oneri', ad: 'Öneriler', ikon: '💡' },
-  { id: 'gecmis', ad: 'Geçmiş', ikon: '📅' },
+  { id: 'yil', ad: 'Yıllık', ikon: '📅' },
 ]
 
 function ilkSekme(): Sekme {
-  const h = window.location.hash.replace('#', '') as Sekme
+  const ham = window.location.hash.replace('#', '')
+  const h = (ham === 'gecmis' ? 'yil' : ham) as Sekme
   return SEKMELER.some((x) => x.id === h) ? h : 'ozet'
 }
 
@@ -103,7 +104,8 @@ export default function App() {
       kartopu: borcSimulasyonu(s, 'kartopu'),
     }
     const proj = birikimProjeksiyonu(s, kurlar, sims.mevcut)
-    return { ozet, kartT, krediT, sims, proj, oneriler: oneriler(s, ozet, kartT, sims, proj), odemeler: buAyOdemeleri(s) }
+    const odemeler = buAyOdemeleri(s)
+    return { ozet, kartT, krediT, sims, proj, oneriler: oneriler(s, ozet, kartT, sims, proj), odemeler, kalemler: aylikKalemler(s, odemeler) }
   }, [s, kurlar])
 
   const kurHazir = !!s.manuelKur || !!canli || kurDurum === 'hata'
@@ -113,12 +115,12 @@ export default function App() {
       const ay = buAy()
       const mevcut = s.gecmis.find((g) => g.ay === ay)
       if (mevcut && !mevcut.otomatik) return
-      const yeni = snapshotOlustur(kurlar, h.ozet, true, ay)
+      const yeni = snapshotOlustur(kurlar, h.ozet, true, ay, h.kalemler)
       if (mevcut && ayniSnapshot(mevcut, yeni)) return
       setS((x) => ({ ...x, gecmis: [...x.gecmis.filter((g) => g.ay !== ay), yeni] }))
     }, 1200)
     return () => window.clearTimeout(t)
-  }, [kurHazir, kurlar, h.ozet, s.gecmis])
+  }, [kurHazir, kurlar, h.ozet, h.kalemler, s.gecmis])
 
   const acil = h.oneriler.filter((x) => x.seviye === 'kritik' || x.seviye === 'uyari').length
   const props = { s, set, kurlar, h, bildir, git }
@@ -163,7 +165,7 @@ export default function App() {
         {sekme === 'bilgi' && <Girdiler s={s} set={set} bildir={bildir} />}
         {sekme === 'borc' && <BorcEkrani {...props} />}
         {sekme === 'oneri' && <OneriEkrani {...props} />}
-        {sekme === 'gecmis' && <GecmisEkrani {...props} />}
+        {sekme === 'yil' && <YillikEkrani {...props} />}
       </main>
 
       {mesaj && (

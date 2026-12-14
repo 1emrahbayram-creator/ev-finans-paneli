@@ -1,7 +1,7 @@
 # Ev Finans Paneli
 
 Ev bütçesini kontrol etmek, yeni bütçe kurmak ve borçlardan çıkış planı yapmak için tek ekranlık panel.
-**Sade, telefona uygun ekran.** Beş sekme: Özet, Bilgilerim, Borç planı, Öneriler, Geçmiş (telefonda alt menü). Özet ekranında elde kalan para, borç oranı çubuğu, bu ayın ödemeleri (dokununca **Ödendi**; son günü geçenler kırmızı **Gecikti**), öneriler ve hedefler. Sağ üstte canlı dolar, euro ve gram altın; dokununca yenile / elle gir.
+**Sade, telefona uygun ekran.** Beş sekme: Özet, Bilgilerim, Borç planı, Öneriler, Yıllık (telefonda alt menü). Yıllık sekmesinde yıl seçilir (2026, 2027…): yıl toplamları, ay ay grafikler, "paranız nereye gitti" ve her ayın kalem kalem dökümü. Özet ekranında elde kalan para, borç oranı çubuğu, bu ayın ödemeleri (dokununca **Ödendi**; son günü geçenler kırmızı **Gecikti**), öneriler ve hedefler. Sağ üstte canlı dolar, euro ve gram altın; dokununca yenile / elle gir.
 
 > 🔒 **Gizlilik:** Girdiğiniz rakamlar yalnızca kendi tarayıcınızda (`localStorage`) saklanır. Hiçbir sunucuya
 > gönderilmez, depoya da yazılmaz. Siteyi GitHub Pages'te yayınlasanız bile linki açan kişi boş/örnek bir panel görür,

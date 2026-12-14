@@ -1,4 +1,4 @@
-import type { AppState, Ayarlar, Kart, Kredi, Kurlar, Snapshot } from './types'
+import type { AppState, Ayarlar, Kalem, Kart, Kredi, Kurlar, Snapshot } from './types'
 import { ayAdi, ayEkle, ayFarki, buAy, sure, tl, yuzde } from './format'
 
 export const MAKS_AY = 360
@@ -701,8 +701,19 @@ export function buAyOdemeleri(s: AppState, bugun = new Date()): AylikOdeme[] {
 
 // ───────────────────────── Anlık görüntü (geçmiş) ─────────────────────────
 
-export function snapshotOlustur(k: Kurlar, o: Ozet, otomatik: boolean, ay = buAy()): Snapshot {
+/** Bu ayın kalem kalem dökümü (geçmiş kaydı için) */
+export function aylikKalemler(s: AppState, odemeler: AylikOdeme[]): Kalem[] {
+  return [
+    ...s.gelirler.filter((g) => g.tutar > 0).map((g): Kalem => ({ ad: g.ad || 'Gelir', tur: 'gelir', tutar: g.tutar })),
+    ...odemeler.map((x): Kalem => ({ ad: x.ad, tur: x.tur, tutar: x.tutar, odendi: x.durum === 'odendi' })),
+    ...(s.birikim.aylikKatki > 0 ? [{ ad: s.birikim.hedefAd || 'Birikim', tur: 'birikim', tutar: s.birikim.aylikKatki } as Kalem] : []),
+  ]
+}
+
+export function snapshotOlustur(k: Kurlar, o: Ozet, otomatik: boolean, ay = buAy(), kalemler?: Kalem[]): Snapshot {
+  const birikim = kalemler ? topla(kalemler.filter((x) => x.tur === 'birikim').map((x) => x.tutar)) : 0
   return {
+    ...(kalemler ? { kalemler, birikim } : {}),
     ay,
     tarih: new Date().toISOString(),
     otomatik,

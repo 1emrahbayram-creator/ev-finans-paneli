@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import type { AppState, Kurlar, Snapshot } from '../types'
+import type { AppState, Kalem, Kurlar, Snapshot } from '../types'
 import type { AylikOdeme, KartTahmini, KrediTahmini, Oneri, Ozet, Projeksiyon, SimSonuc, Strateji } from '../finance'
 import { eksikBorcBilgisi, snapshotOlustur } from '../finance'
-import { ayAdi, ayEkle, ayKisa, buAy, gram, sure, tarihSaat, tl, tlKisa, usd, yuzde } from '../format'
+import { ayAdi, ayEkle, ayKisa, buAy, sure, tarihSaat, tl, tlKisa, yuzde } from '../format'
 
 export interface Hesap {
   ozet: Ozet
@@ -13,9 +13,10 @@ export interface Hesap {
   proj: Projeksiyon
   oneriler: Oneri[]
   odemeler: AylikOdeme[]
+  kalemler: Kalem[]
 }
 
-export type Sekme = 'ozet' | 'bilgi' | 'borc' | 'oneri' | 'gecmis'
+export type Sekme = 'ozet' | 'bilgi' | 'borc' | 'oneri' | 'yil'
 
 interface Props {
   s: AppState
@@ -31,6 +32,13 @@ const IZGARA = '#eaecf0'
 const EKSEN = '#d0d5dd'
 const ETIKET = { fill: '#667085', fontSize: 12 }
 const tlFormat = (v: unknown) => tl(Number(v))
+/** Eksen için kısa sayı: 250000 → 250B, 1200000 → 1,2Mn */
+const eksen = (v: number) => {
+  const a = Math.abs(v)
+  if (a >= 1e6) return `${(v / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}Mn`
+  if (a >= 1e3) return `${Math.round(v / 1e3)}B`
+  return String(v)
+}
 
 // ───────────────────────── ortak parçalar ─────────────────────────
 
@@ -505,27 +513,248 @@ export function OneriEkrani({ h }: Props) {
   )
 }
 
-// ───────────────────────── GEÇMİŞ ─────────────────────────
+// ───────────────────────── YILLIK ─────────────────────────
 
-export function GecmisEkrani({ s, set, h, kurlar, bildir }: Props) {
+const KALEM_ADI: Record<Kalem['tur'], string> = { gelir: 'Gelir', gider: 'Gider', kart: 'Kart', kredi: 'Kredi', birikim: 'Birikim' }
+const KALEM_TON: Record<Kalem['tur'], Ton> = { gelir: 'iyi', gider: 'notr', kart: 'kotu', kredi: 'kotu', birikim: 'dikkat' }
+
+function birikimi(k: Snapshot) {
+  return k.birikim ?? 0
+}
+
+function AyKarti({ k, sil }: { k: Snapshot; sil: () => void }) {
+  const kalemler = k.kalemler ?? []
+  const sirali = [...kalemler].sort((a, b) => (a.tur === 'gelir' ? -1 : 0) - (b.tur === 'gelir' ? -1 : 0) || b.tutar - a.tutar)
+  return (
+    <li className="kart ay-kart">
+      <div className="ay-ust">
+        <h3>{ayAdi(k.ay)}</h3>
+        <Rozet ton={k.serbestNakit < 0 ? 'kotu' : 'iyi'}>{k.serbestNakit < 0 ? 'Açık verdi' : 'Artıda'}</Rozet>
+      </div>
+      <dl className="ay-rakam">
+        <div>
+          <dt>Gelir</dt>
+          <dd className="yesil-yazi">{tl(k.gelir)}</dd>
+        </div>
+        <div>
+          <dt>Giderler</dt>
+          <dd>{tl(k.gider)}</dd>
+        </div>
+        <div>
+          <dt>Borç ödemeleri</dt>
+          <dd className="kirmizi-yazi">{tl(k.borcOdemesi)}</dd>
+        </div>
+        <div>
+          <dt>Elde kalan</dt>
+          <dd className={k.serbestNakit < 0 ? 'kirmizi-yazi' : 'yesil-yazi'}>
+            <strong>{tl(k.serbestNakit)}</strong>
+          </dd>
+        </div>
+        {birikimi(k) > 0 && (
+          <div>
+            <dt>Birikime ayrılan</dt>
+            <dd className="sari-yazi">{tl(birikimi(k))}</dd>
+          </div>
+        )}
+      </dl>
+      {sirali.length > 0 && (
+        <details className="detay">
+          <summary>Kalemleri göster ({sirali.length})</summary>
+          <ul className="kalem-liste">
+            {sirali.map((x, i) => (
+              <li key={i}>
+                <Rozet ton={KALEM_TON[x.tur]}>{KALEM_ADI[x.tur]}</Rozet>
+                <span className="kalem-ad">
+                  {x.ad}
+                  {x.not && <small>{x.not}</small>}
+                </span>
+                <strong>{x.tutar > 0 ? tl(x.tutar) : '—'}</strong>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {k.not && <p className="soluk">Not: {k.not}</p>}
+      <div className="ay-alt">
+        <span className="soluk">{k.otomatik ? 'Bu ay · otomatik güncelleniyor' : `Kaydedildi · ${tarihSaat(k.tarih)}`}</span>
+        <button type="button" className="sil" onClick={sil}>
+          Sil
+        </button>
+      </div>
+    </li>
+  )
+}
+
+export function YillikEkrani({ s, set, h, kurlar, bildir }: Props) {
+  const buYil = Number(buAy().slice(0, 4))
+  const yillar = [...new Set<number>([buYil, 2027, ...s.gecmis.map((g) => Number(g.ay.slice(0, 4)))])].sort((a, b) => a - b)
+  const [yil, setYil] = useState(buYil)
   const [ay, setAy] = useState(buAy())
-  const kayitlar = [...s.gecmis].sort((a, b) => a.ay.localeCompare(b.ay))
+
+  const kayitlar = s.gecmis.filter((g) => g.ay.startsWith(`${yil}-`)).sort((a, b) => a.ay.localeCompare(b.ay))
+  const top = (f: (k: Snapshot) => number) => kayitlar.reduce((a, k) => a + f(k), 0)
+  const gelir = top((k) => k.gelir)
+  const gider = top((k) => k.gider)
+  const borc = top((k) => k.borcOdemesi)
+  const kalan = top((k) => k.serbestNakit)
+  const birikim = top(birikimi)
+
+  const aylar = Array.from({ length: 12 }, (_, i) => `${yil}-${String(i + 1).padStart(2, '0')}`)
+  const veri = aylar.map((a) => {
+    const k = kayitlar.find((x) => x.ay === a)
+    return { ay: ayKisa(a).slice(0, 3), gelir: k?.gelir ?? 0, borc: k?.borcOdemesi ?? 0, gider: k?.gider ?? 0, kalan: k?.serbestNakit ?? 0, var: !!k }
+  })
+
+  // Yıl boyunca kime / nereye ne kadar ödendi
+  const dagilim = (() => {
+    const m = new Map<string, { ad: string; tur: Kalem['tur']; tutar: number }>()
+    for (const k of kayitlar)
+      for (const x of k.kalemler ?? []) {
+        if (x.tur === 'gelir' || x.tutar <= 0) continue
+        const anahtar = `${x.tur}:${x.ad.toLocaleLowerCase('tr')}`
+        const v = m.get(anahtar) ?? { ad: x.ad, tur: x.tur, tutar: 0 }
+        v.tutar += x.tutar
+        m.set(anahtar, v)
+      }
+    return [...m.values()].sort((a, b) => b.tutar - a.tutar).slice(0, 10)
+  })()
+  const dagilimMax = dagilim[0]?.tutar || 1
 
   const kaydet = () => {
     if (!ay) return
     const mevcut = s.gecmis.find((x) => x.ay === ay)
-    if (mevcut && !mevcut.otomatik && !confirm(`${ayAdi(ay)} zaten kayıtlı. Üzerine yazılsın mı?`)) return
-    const snap: Snapshot = snapshotOlustur(kurlar, h.ozet, false, ay)
+    if (mevcut && !mevcut.otomatik && !confirm(`${ayAdi(ay)} zaten kayıtlı. Bugünkü bilgilerle üzerine yazılsın mı?`)) return
+    const snap = snapshotOlustur(kurlar, h.ozet, false, ay, h.kalemler)
     set((x) => ({ ...x, gecmis: [...x.gecmis.filter((g) => g.ay !== ay), snap] }))
+    setYil(Number(ay.slice(0, 4)))
     bildir(`${ayAdi(ay)} kaydedildi`)
   }
 
-  const veri = kayitlar.map((k) => ({ ay: ayKisa(k.ay), kalan: Math.round(k.serbestNakit) }))
+  const gelecekYil = yil > buYil
+  const bos = kayitlar.length === 0
 
   return (
     <div className="ekran">
-      <Kart baslik="Ayı kaydet">
-        <p className="ipucu">İçinde bulunduğunuz ay otomatik kaydedilir. Ay bitince "Kaydet"e basarak o ayı kesinleştirin.</p>
+      <div className="yil-secici" role="tablist" aria-label="Yıl seçin">
+        {yillar.map((y) => (
+          <button key={y} type="button" role="tab" aria-selected={y === yil} className={`yil ${y === yil ? 'aktif' : ''}`} onClick={() => setYil(y)}>
+            {y}
+          </button>
+        ))}
+      </div>
+
+      {bos ? (
+        <Kart baslik={`${yil} yılı`} sinif="genis-kart">
+          <p className="metin">
+            {gelecekYil ? (
+              <>
+                {yil} henüz başlamadı. <strong>1 Ocak {yil}</strong>'den itibaren her ay, Özet ekranındaki bilgiler bu sayfaya otomatik yazılır; ödediklerinizi
+                işaretledikçe burada da görünür. Ay bitince aşağıdaki listeden o ayı kontrol edebilirsiniz.
+              </>
+            ) : (
+              `${yil} için kayıt yok.`
+            )}
+          </p>
+        </Kart>
+      ) : (
+        <>
+          <div className="kutucuklar">
+            <div className="kutucuk iyi">
+              <span className="kutucuk-ad">{yil} toplam gelir</span>
+              <span className="kutucuk-deger">{tl(gelir)}</span>
+            </div>
+            <div className="kutucuk kotu">
+              <span className="kutucuk-ad">Borç ödemeleri</span>
+              <span className="kutucuk-deger">{tl(borc)}</span>
+              <span className="kutucuk-alt">gelirin {gelir > 0 ? yuzde((borc / gelir) * 100) : '—'}</span>
+            </div>
+            <div className="kutucuk">
+              <span className="kutucuk-ad">Giderler</span>
+              <span className="kutucuk-deger">{tl(gider)}</span>
+            </div>
+            <div className={`kutucuk ${kalan < 0 ? 'kotu' : 'iyi'}`}>
+              <span className="kutucuk-ad">Elde kalan (toplam)</span>
+              <span className="kutucuk-deger">{tl(kalan)}</span>
+              <span className="kutucuk-alt">
+                {kayitlar.length} ay kayıtlı{birikim > 0 ? ` · birikime ${tl(birikim)}` : ''}
+              </span>
+            </div>
+          </div>
+
+          <Kart baslik="Ay ay gelir ve borç ödemeleri">
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={veri} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} barGap={2}>
+                <CartesianGrid vertical={false} stroke={IZGARA} />
+                <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} interval="preserveStartEnd" minTickGap={6} />
+                <YAxis tickFormatter={eksen} tick={ETIKET} stroke={EKSEN} width={44} />
+                <Tooltip formatter={tlFormat} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
+                <Legend wrapperStyle={{ fontSize: 13 }} />
+                <Bar dataKey="gelir" name="Gelir" fill={RENK.yesil} radius={[3, 3, 0, 0]} maxBarSize={18} animationDuration={400} />
+                <Bar dataKey="borc" name="Borç ödemeleri" fill={RENK.kirmizi} radius={[3, 3, 0, 0]} maxBarSize={18} animationDuration={400} />
+              </BarChart>
+            </ResponsiveContainer>
+          </Kart>
+
+          <Kart baslik="Her ay elde kalan">
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={veri} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke={IZGARA} />
+                <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} interval="preserveStartEnd" minTickGap={6} />
+                <YAxis tickFormatter={eksen} tick={ETIKET} stroke={EKSEN} width={44} />
+                <Tooltip formatter={tlFormat} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
+                <ReferenceLine y={0} stroke="#98a2b3" />
+                <Bar dataKey="kalan" name="Elde kalan" radius={[3, 3, 3, 3]} maxBarSize={28} animationDuration={400}>
+                  {veri.map((d, i) => (
+                    <Cell key={i} fill={d.kalan < 0 ? RENK.kirmizi : RENK.yesil} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </Kart>
+
+          {dagilim.length > 0 && (
+            <Kart baslik={`${yil}'de paranız nereye gitti?`} sinif="genis-kart">
+              <ul className="cubuk-liste">
+                {dagilim.map((x) => (
+                  <li key={`${x.tur}${x.ad}`}>
+                    <span className="cubuk-ad">{x.ad}</span>
+                    <span className="cubuk-yol">
+                      <span className={`cubuk-dolu ${x.tur === 'kart' || x.tur === 'kredi' ? 'borc' : x.tur === 'birikim' ? 'birikim' : ''}`} style={{ width: `${(x.tutar / dagilimMax) * 100}%` }} />
+                    </span>
+                    <strong>{tl(x.tutar)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </Kart>
+          )}
+        </>
+      )}
+
+      <ul className="ay-listesi">
+        {[...aylar].reverse().map((a) => {
+          const k = kayitlar.find((x) => x.ay === a)
+          if (k)
+            return (
+              <AyKarti
+                key={a}
+                k={k}
+                sil={() => {
+                  if (confirm(`${ayAdi(a)} kaydı silinsin mi?`)) set((x) => ({ ...x, gecmis: x.gecmis.filter((g) => g.ay !== a) }))
+                }}
+              />
+            )
+          if (a > buAy()) return null
+          return (
+            <li key={a} className="ay-bos">
+              <span>{ayAdi(a)}</span>
+              <span className="soluk">kayıt yok</span>
+            </li>
+          )
+        })}
+      </ul>
+
+      <Kart baslik="Bir ayı elle kaydet" sinif="genis-kart">
+        <p className="ipucu">İçinde bulunduğunuz ay otomatik kaydedilir. Başka bir ayı bugünkü bilgilerle kaydetmek isterseniz ayı seçip kaydedin.</p>
         <div className="satir-form">
           <input className="inp" type="month" value={ay} onChange={(e) => setAy(e.target.value)} aria-label="Ay" />
           <button type="button" className="btn" onClick={kaydet}>
@@ -533,78 +762,6 @@ export function GecmisEkrani({ s, set, h, kurlar, bildir }: Props) {
           </button>
         </div>
       </Kart>
-
-      <Kart baslik="Her ay elde kalan para">
-        {veri.length > 0 ? (
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={veri} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke={IZGARA} />
-              <XAxis dataKey="ay" tick={ETIKET} stroke={EKSEN} />
-              <YAxis tickFormatter={tlKisa} tick={ETIKET} stroke={EKSEN} width={58} />
-              <Tooltip formatter={tlFormat} cursor={{ fill: 'rgba(16,24,40,0.04)' }} />
-              <ReferenceLine y={0} stroke="#98a2b3" />
-              <Bar dataKey="kalan" name="Elde kalan" radius={[4, 4, 4, 4]} maxBarSize={44} animationDuration={400}>
-                {veri.map((d, i) => (
-                  <Cell key={i} fill={d.kalan < 0 ? RENK.kirmizi : RENK.yesil} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        ) : (
-          <Bos>Henüz kayıt yok.</Bos>
-        )}
-      </Kart>
-
-      <ul className="ay-listesi">
-        {[...kayitlar].reverse().map((k) => (
-          <li key={k.ay} className="kart ay-kart">
-            <div className="ay-ust">
-              <h3>{ayAdi(k.ay)}</h3>
-              <Rozet ton={k.serbestNakit < 0 ? 'kotu' : 'iyi'}>{k.serbestNakit < 0 ? 'Açık verdi' : 'Artıda'}</Rozet>
-            </div>
-            <dl className="ay-rakam">
-              <div>
-                <dt>Gelir</dt>
-                <dd className="yesil-yazi">{tl(k.gelir)}</dd>
-              </div>
-              <div>
-                <dt>Giderler</dt>
-                <dd>{tl(k.gider)}</dd>
-              </div>
-              <div>
-                <dt>Borç ödemeleri</dt>
-                <dd className="kirmizi-yazi">{tl(k.borcOdemesi)}</dd>
-              </div>
-              <div>
-                <dt>Elde kalan</dt>
-                <dd className={k.serbestNakit < 0 ? 'kirmizi-yazi' : 'yesil-yazi'}>
-                  <strong>{tl(k.serbestNakit)}</strong>
-                </dd>
-              </div>
-            </dl>
-            {k.toplamBorc > 0 && (
-              <p className="soluk">
-                Toplam borç {tl(k.toplamBorc)} · net varlık {tl(k.netVarlikTL)} ({usd(k.netVarlikUSD)} · {gram(k.netVarlikAltin)})
-              </p>
-            )}
-            {k.not && <p className="soluk">Not: {k.not}</p>}
-            <div className="ay-alt">
-              <span className="soluk">
-                {k.otomatik ? 'Otomatik kayıt' : 'Kaydedildi'} · {tarihSaat(k.tarih)}
-              </span>
-              <button
-                type="button"
-                className="sil"
-                onClick={() => {
-                  if (confirm(`${ayAdi(k.ay)} kaydı silinsin mi?`)) set((x) => ({ ...x, gecmis: x.gecmis.filter((g) => g.ay !== k.ay) }))
-                }}
-              >
-                Sil
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
     </div>
   )
 }

@@ -77,6 +77,15 @@ export interface Kurlar {
   manuel: boolean
 }
 
+/** Bir aya ait tek satır: maaş, fatura, kart ödemesi, birikim… */
+export interface Kalem {
+  ad: string
+  tur: 'gelir' | 'gider' | 'kart' | 'kredi' | 'birikim'
+  tutar: number
+  odendi?: boolean
+  not?: string
+}
+
 export interface Snapshot {
   ay: string // YYYY-MM
   tarih: string // ISO
@@ -94,6 +103,10 @@ export interface Snapshot {
   netVarlikAltin: number
   kurlar: { usd: number; eur: number; gramAltin: number }
   not?: string
+  /** O ay birikime ayrılan TL */
+  birikim?: number
+  /** O ayın kalem kalem dökümü */
+  kalemler?: Kalem[]
 }
 
 export interface AppState {
